@@ -352,13 +352,15 @@ const Core = (() => {
     const m = master.pk[it.pk] || [];
     const hasPhF = (() => { for (const _ in (master.phF || {})) return true; return false; })();
     const ph = hasPhF ? ((master.phF || {})[it.pk] || []) : m;   // มีไฟล์ Phase ที่อัปโหลดแล้ว → ใช้เฉพาะไฟล์นั้น (PK ที่ไม่อยู่ในไฟล์ = ไม่มี Phase = New)
-    let a = parsePhase(it.pAm || ph[0]), d = parsePhase(it.pDm || ph[1]), f = parsePhase(it.pFm || ph[2]);
+    const sp = it._snap && typeof it._snap === 'object' ? it._snap : null;   // เป้าค้าง: ใช้ค่าเดิมที่เก็บไว้ตอนยกไป (ไม่เปลี่ยนตามไฟล์ Phase ที่อัปเดตทีหลัง)
+    const hasSnapPh = !!(sp && sp.a !== undefined);
+    let a = parsePhase(it.pAm || (hasSnapPh ? sp.a : ph[0])), d = parsePhase(it.pDm || (hasSnapPh ? sp.d : ph[1])), f = parsePhase(it.pFm || (hasSnapPh ? sp.f : ph[2]));
     // ไม่มีเฟสในไฟล์ Phase → เช็คจากรายการตรวจสอบประจำวันว่าเคยมี PK นี้เข้ามาแล้วหรือไม่ (เคย = ไม่ใช่ New, ใช้เฟสล่าสุดที่เคยใช้)
     let sn = null;
-    if (!a.raw && !d.raw && !f.raw && Core.seenFn) { sn = Core.seenFn(it.pk); if (sn) { a = parsePhase(sn.pa); d = parsePhase(sn.pd); f = parsePhase(sn.pf); } }
+    if (!sp && !a.raw && !d.raw && !f.raw && Core.seenFn) { sn = Core.seenFn(it.pk); if (sn) { a = parsePhase(sn.pa); d = parsePhase(sn.pd); f = parsePhase(sn.pf); } }
     it.seenBefore = !!sn;
     const anyPhase = !!(a.raw || d.raw || f.raw);
-    it.autoNew = !anyPhase && !sn;
+    it.autoNew = sp && typeof sp.isNew === 'boolean' ? sp.isNew : (!anyPhase && !sn);
     it.isNew = it.newManual === 'New' ? true : it.newManual === '-' ? false : it.autoNew;
     it.build = buildOf(it.pack);
     if (!it._id) it._id = newId();
@@ -385,7 +387,8 @@ const Core = (() => {
   }
 
   /* ---------- แจกเป้า ---------- */
-  function distribute(poolIn, cfgIn, rosterIn, lastQueue, lastSsl) {
+  function distribute(poolIn, cfgIn, rosterIn, lastQueue, lastSsl, sslLastMap) {
+    const sslLast = sslLastMap || {};
     const cfg = Object.assign({}, DEFAULT_CFG, cfgIn);
     const items = poolIn.map(x => x); // อ้างอิง object เดิม (ผลลัพธ์เขียนลงใน field ของ item)
     const key = sessKey(cfg.date, cfg.half);
@@ -463,9 +466,7 @@ const Core = (() => {
     const carryVictim = (v, p) => { v.status = 'carry'; v.app = ''; v.remark = (!v.remark || /^ค้าง/.test(v.remark)) ? carryRemark : v.remark; v.flags.push('ค้างเพราะสลับ'); p.n--; };
     const swapFor = () => { for (const p of appPeople.slice().sort((x, y) => y.n - x.n)) { const v = victimFor(p); if (v) { carryVictim(v, p); return p; } } return null; };
     const forced = cands.filter(it => it.forceTarget || (it.forceApp && appPeople.some(p => p.name === it.forceApp)));
-    for (const it of cands) {
-      if (!n) break;
-      if (forced.includes(it) || it.ssl) continue;
+    const placeOne = it => {
       let chosen = null;
       if (isUrgent(it) || isOmi(it)) {
         for (let k = 0; k < n; k++) {
@@ -489,30 +490,36 @@ const Core = (() => {
       }
       if (chosen) give(chosen, it);
       else { it.status = 'carry'; it.remark = (!it.remark || /^ค้าง/.test(it.remark)) ? carryRemark : it.remark; }
+        };
+    const isPrio = it => isUrgent(it) || isOmi(it) || isElf(it);
+    const plain = cands.filter(it => !forced.includes(it) && !it.ssl);
+    if (n) plain.filter(isPrio).forEach(placeOne);          // 1) เร่ง / OMI / ELF ก่อน
+    // ---- SSL: แจกให้ผู้ตรวจที่ผู้แจกเลือก (หลายคนได้) กระจายเท่าๆ กัน · ไม่ได้เลือก = เลือกคนที่ไม่ได้ SSL นานที่สุดให้ ----
+    let newLastSsl = lastSsl && typeof lastSsl === 'string' ? lastSsl : '';
+    const sslItems = cands.filter(it => it.ssl && !forced.includes(it));
+    if (sslItems.length && n) {
+      const want = rosterIn.filter(p => p.present && p.app && p.sslPick).map(p => p.name);
+      let picked = appPeople.filter(p => want.includes(p.name));
+      if (!picked.length) {
+        const maxP = Math.max(1, cfg.sslMaxPeople || 4), per = Math.max(1, cfg.sslPerPerson || 3), need = Math.min(maxP, n, Math.ceil(sslItems.length / per));
+        const lastOf = p => sslLast[p.name] || '';
+        picked = appPeople.slice().sort((x, y) => lastOf(x).localeCompare(lastOf(y)) || appPeople.indexOf(x) - appPeople.indexOf(y)).slice(0, need);
+        warnings.push(`ยังไม่ได้เลือกผู้รับ SSL — ระบบเลือก ${picked.map(p => p.name).join(', ')} (ไม่ได้ SSL นานที่สุด) ให้ · เลือกเองได้ที่หน้า 3`);
+      }
+      const cnt = {}; picked.forEach(p => { cnt[p.name] = 0; });
+      sslItems.forEach(it => {
+        const el = picked.filter(p => canTake(p, it));
+        let p = null;
+        if (el.length) { const m = Math.min(...el.map(x => cnt[x.name])); p = el.filter(x => cnt[x.name] === m).sort((x, y) => x.n - y.n || picked.indexOf(x) - picked.indexOf(y))[0]; }
+        else if (isUrgent(it) || isElf(it)) p = picked.slice().sort((x, y) => cnt[x.name] - cnt[y.name] || x.n - y.n)[0];
+        if (p) { give(p, it); cnt[p.name]++; it.flags.push('SSL'); } else { it.status = 'carry'; it.remark = (!it.remark || /^ค้าง/.test(it.remark)) ? carryRemark : it.remark; }
+      });
+      newLastSsl = picked[picked.length - 1].name;
     }
+    if (n) plain.filter(it => !isPrio(it)).forEach(placeOne); // 3) รายการทั่วไป แจกตามยอดรวม (รวม SSL ที่แจกไปแล้ว) ให้ใกล้เคียงกัน
     if (!n) cands.forEach(it => { it.status = 'carry'; it.remark = (!it.remark || /^ค้าง/.test(it.remark)) ? carryRemark : it.remark; });
     if (!n && cands.length) warnings.push('ไม่มีผู้ตรวจ Appearance ที่มาในรอบนี้ ทุกรายการจึงค้าง');
 
-    // ---- SSL: แจกตามคิว SSL ต่อรอบไม่เกิน sslMaxPeople คน (จำนวนคนตามปริมาณงาน) · ข้ามคนที่มีตัวเร่งที่ไม่ใช่ SSL หรือคนที่ติ๊กข้ามคิว SSL ----
-    let newLastSsl = lastSsl || '';
-    const sslItems = cands.filter(it => it.ssl && !forced.includes(it));
-    if (sslItems.length && n) {
-      const maxP = Math.max(1, cfg.sslMaxPeople || 4), per = Math.max(1, cfg.sslPerPerson || 3);
-      const need = Math.min(maxP, Math.ceil(sslItems.length / per));
-      let st = appPeople.findIndex(p => p.name === nextInQueue(rosterIn, lastSsl)); if (st < 0) st = 0;
-      const ring = appPeople.map((_, k) => appPeople[(st + k) % n]);
-      const skipP = p => { const r = rosterIn.find(x => x.name === p.name); return !!(r && r.sslSkip) || items.some(v => v.status === 'assigned' && v.app === p.name && isUrgent(v) && !v.ssl); };
-      let picked = ring.filter(p => !skipP(p)).slice(0, need);
-      if (!picked.length) { picked = ring.slice(0, need); warnings.push('ทุกคนมีตัวเร่ง/ข้ามคิว SSL จึงแจก SSL ตามคิวปกติ'); }
-      sslItems.forEach((it, k) => {
-        let p = null;
-        for (let j = 0; j < picked.length; j++) { const c = picked[(k + j) % picked.length]; if (canTake(c, it)) { p = c; break; } }
-        if (!p && (isUrgent(it) || isElf(it))) p = picked[k % picked.length];
-        if (p) { give(p, it); it.flags.push('SSL-ตามคิว'); } else { it.status = 'carry'; it.remark = (!it.remark || /^ค้าง/.test(it.remark)) ? carryRemark : it.remark; }
-      });
-      const lastIdx = ring.indexOf(picked[picked.length - 1]), fsk = ring.findIndex(skipP);
-      newLastSsl = (fsk >= 0 && fsk < lastIdx) ? (fsk > 0 ? ring[fsk - 1].name : (lastSsl || '')) : picked[picked.length - 1].name;
-    }
     for (const it of forced) {
       let p = null;
       if (it.forceTarget) {
@@ -636,7 +643,7 @@ function applyRemoteState(d) {
     const o = JSON.parse(d.json);
     if (o.cfg) { Object.assign(S.cfg, o.cfg); }
     if (o.roster && o.roster.length) S.roster = o.roster.map(p => Object.assign(newPerson(p.name), p, { df: mdf(p.df) }));
-    S.lastQueue = o.lastQueue || ''; S.lastSsl = o.lastSsl || ''; if (o.history) S.history = o.history; if (o.backlog) { S.backlog = o.backlog; S.backlog.forEach(it => Core.enrich(it, S.master)); } if (o.log) S.log = o.log;
+    S.lastQueue = o.lastQueue || ''; S.lastSsl = o.lastSsl || ''; if (o.history) S.history = o.history; if (o.backlog) { S.backlog = o.backlog; S.backlog.forEach(it => { snapBl(it); Core.enrich(it, S.master); }); } if (o.log) S.log = o.log;
     try { localStorage.setItem(LS, JSON.stringify({ cfg: S.cfg, roster: S.roster, lastQueue: S.lastQueue, lastSsl: S.lastSsl, history: S.history, backlog: S.backlog, log: S.log, daily: [] })); } catch (e) {}
     _stLast = JSON.stringify(stateObj());
     rebuildPool(); safeRender(); toast('มีผู้ใช้อื่นอัปเดตข้อมูลกลาง — โหลดข้อมูลล่าสุดแล้ว');
@@ -770,7 +777,9 @@ function fillVendors(items) {
     if (!it.country) { it.country = 'TH'; au.country = true; }
   });
 }
+const snapBl = it => { if (!it._snap && typeof it.isNew === 'boolean') it._snap = { isNew: it.isNew }; return it; };
 function rebuildPool() {
+  S.backlog.forEach(snapBl);
   S.pool = [...S.backlog, ...(S.imp ? S.imp.keep.filter(mvOk) : [])];
   S.pool.forEach(it => Core.enrich(it, S.master));
   fillVendors(S.pool);
@@ -818,7 +827,7 @@ async function importHandoff(file) {
     S.lastQueue = st.lastQueue || ''; S.lastSsl = st.lastSsl || ''; if (st.history) S.history = st.history; S.backlog = st.backlog || []; if (st.log) S.log = st.log;
     const byId = new Map(S.daily.map(r => [r.id, r])); (o.daily || []).forEach(r => byId.set(r.id, r)); S.daily = [...byId.values()]; saveDailyIdb();
     if (DB) for (const r of (o.daily || [])) { try { await DB.collection('daily').doc(r.id).set(r); } catch (e) {} }
-    S.backlog.forEach(it => Core.enrich(it, S.master));
+    S.backlog.forEach(it => { snapBl(it); Core.enrich(it, S.master); });
     await saveMaster(); save(); rebuildPool(); render();
     toast(`โหลดไฟล์ส่งต่องานแล้ว: Phase ${Object.keys(S.master.phF || {}).length} รหัส · รายการประจำวัน ${S.daily.length} · ค้าง ${S.backlog.length}`, 7000);
   } catch (e) { toast('โหลดไฟล์ส่งต่องานไม่สำเร็จ: ' + e.message, 7000); }
@@ -1172,20 +1181,37 @@ function updRow(i) {
 }
 
 /* ---------------- 3 ผู้ตรวจและเงื่อนไข ---------------- */
+const roundKey = e => `${e.d}|${e.h === 'บ่าย' ? 1 : 0}`;
+function sslLastMap() { const m = {}; (S.log || []).forEach(e => { if (e.k !== 'SSL') return; const k = e.d + (e.h === 'บ่าย' ? '1' : '0'); if (!m[e.n] || k > m[e.n]) m[e.n] = k; }); return m; }
+const sslLastTxt = n => { const k = sslLastMap()[n]; return k ? `${Core.dmy(k.slice(0, 10))} ${k.endsWith('1') ? 'บ่าย' : 'เช้า'}` : ''; };
+const sslRounds = n => new Set((S.log || []).filter(e => e.k === 'SSL' && e.n === n).map(roundKey)).size;
 function logStats() {
   const keyOf = e => `${e.d}|${e.h}`;
   const sess = [...new Set(S.log.map(keyOf))].sort((a, b) => (a < b ? 1 : -1)).slice(0, 8);
   const names = [...new Set([...S.roster.map(p => p.name), ...S.log.map(e => e.n)])];
   const cnt = (n, k) => S.log.filter(e => e.n === n && e.k === k).length;
-  const tot = n => ({ u: cnt(n, 'เร่ง'), o: cnt(n, 'OMI'), s: cnt(n, 'SSL') });
-  const cell = (n, k) => { const c = t => S.log.filter(e => e.n === n && keyOf(e) === k && e.k === t).length, u = c('เร่ง'), o = c('OMI'), q = c('SSL'); return (u ? `<span class="tag urg">เร่ง ${u}</span>` : '') + (o ? `<span class="tag omi">OMI ${o}</span>` : '') + (q ? `<span class="tag new">SSL ${q}</span>` : '') || '<span class="muted">·</span>'; };
+  const tot = n => ({ u: cnt(n, 'เร่ง'), o: cnt(n, 'OMI'), s: sslRounds(n) });
+  const cell = (n, k) => { const c = t => S.log.filter(e => e.n === n && keyOf(e) === k && e.k === t).length, u = c('เร่ง'), o = c('OMI'), q = c('SSL'); return (u ? `<span class="tag urg">เร่ง ${u}</span>` : '') + (o ? `<span class="tag omi">OMI ${o}</span>` : '') + (q ? `<span class="tag new">SSL</span>` : '') || '<span class="muted">·</span>'; };
   return { sess, names, tot, cell };
+}
+const spRows = n => {
+  const byB = new Map(S.daily.map(r => [r.batch, r]));
+  return S.log.filter(e => e.n === n).sort((a, b) => (b.d + (b.h === 'บ่าย' ? 1 : 0)).localeCompare(a.d + (a.h === 'บ่าย' ? 1 : 0)))
+    .map(e => { const r = byB.get(e.b) || {}; return Object.assign({}, e, { c: e.c || r.pk || '', nm: e.nm || r.name || '' }); });
+};
+function spBody() {
+  const q = String(S.spQ || '').trim().toLowerCase(), k = S.spK || '';
+  const es = spRows(S.statPerson).filter(e => (!k || e.k === k) && (!q || [Core.dmy(e.d), e.h, e.k, e.c, e.nm, e.b].join(' ').toLowerCase().includes(q)));
+  return es.length ? es.map(e => `<tr><td>${Core.dmy(e.d)}</td><td>${esc(e.h)}</td><td><span class="tag ${e.k === 'เร่ง' ? 'urg' : e.k === 'SSL' ? 'new' : 'omi'}">${esc(e.k)}</span></td><td class="mono">${esc(e.c)}</td><td>${esc(e.nm)}</td><td class="mono">${esc(e.b)}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">ไม่พบรายการ</td></tr>';
 }
 function spDetail() {
   const n = S.statPerson;
-  if (!n) return '<p class="muted small" style="margin:10px 0 0">กดชื่อในตารางเพื่อดูวันที่เคยได้รับเร่ง / OMI / SSL</p>';
-  const es = S.log.filter(e => e.n === n).sort((a, b) => (b.d + (b.h === 'บ่าย' ? 1 : 0)).localeCompare(a.d + (a.h === 'บ่าย' ? 1 : 0)));
-  return `<div class="sect" style="margin-top:14px"><h3>${esc(n)} · เคยได้รับ ${es.length} ครั้ง</h3>${es.length ? `<div class="tw free" style="max-width:520px"><table><thead><tr><th>วันที่</th><th>รอบ</th><th>ประเภท</th><th>Batch</th></tr></thead><tbody>${es.map(e => `<tr><td>${Core.dmy(e.d)}</td><td>${esc(e.h)}</td><td><span class="tag ${e.k === 'เร่ง' ? 'urg' : 'omi'}">${esc(e.k)}</span></td><td class="mono">${esc(e.b)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">ยังไม่เคยได้รับ</p>'}</div>`;
+  if (!n) return '<p class="muted small" style="margin:10px 0 0">กดชื่อในตารางเพื่อดูว่าเคยได้อะไร (วันที่ · Code · Name · Batch)</p>';
+  const all = spRows(n), rounds = sslRounds(n);
+  return `<div class="sect" style="margin-top:14px"><h3>${esc(n)} · ${all.length} รายการ${rounds ? ` · SSL ${rounds} รอบ` : ''}</h3>
+    <div class="row" style="margin-bottom:8px"><input type="text" id="spQ" placeholder="ค้นหา วันที่ / Code / Name / Batch" value="${esc(S.spQ || '')}" style="min-width:240px" aria-label="ค้นหาประวัติ">
+    <select id="spK" aria-label="กรองประเภท"><option value="">ทุกประเภท</option>${['เร่ง', 'OMI', 'SSL'].map(t => `<option ${S.spK === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    ${all.length ? `<div class="tw free" style="max-width:760px;max-height:360px;overflow:auto"><table><thead><tr><th>วันที่</th><th>รอบ</th><th>ประเภท</th><th>Code</th><th>Name</th><th>Batch</th></tr></thead><tbody id="spBody">${spBody()}</tbody></table></div>` : '<p class="muted small">ยังไม่เคยได้รับ</p>'}</div>`;
 }
 const DF_KEYS = [['dim', 'Dimension'], ['fun1', 'Function กลุ่ม 1'], ['fun2', 'Function กลุ่ม 2']];
 const dfMissing = () => DF_KEYS.filter(([k]) => !S.roster.some(p => p.present && p.df[k])).map(x => x[1]);
@@ -1204,8 +1230,8 @@ function vPeople() {
       <label class="f">โควตา Appearance ต่อคน<input type="number" id="c_appCap" value="${c.appCap}" min="1"></label>
       <label class="f">โควตาของคนที่ได้ OMI<small>รับ Appearance ได้สูงสุดกี่ตัว</small><input type="number" id="c_omiCap" value="${c.omiCap}" min="1"></label>
     </div></div>
-    <div class="cfgsec"><h3>คิว SSL</h3><div class="fields">
-      <label class="f">SSL: ผู้ตรวจต่อรอบไม่เกิน (คน)<small>ข้ามคนที่มีตัวเร่งอื่นหรือติ๊ก "ข้ามคิว SSL"</small><input type="number" id="c_sslMaxPeople" value="${c.sslMaxPeople || 4}" min="1" max="10"></label>
+    <div class="cfgsec"><h3>SSL (กรณีไม่ได้เลือกคนเอง)</h3><div class="fields">
+      <label class="f">SSL: ผู้ตรวจต่อรอบไม่เกิน (คน)<small>เลือกคนรับ SSL ที่ตาราง "ผู้ตรวจรอบนี้" · ถ้าไม่เลือก ระบบเลือกคนที่ไม่ได้ SSL นานที่สุดให้</small><input type="number" id="c_sslMaxPeople" value="${c.sslMaxPeople || 4}" min="1" max="10"></label>
       <label class="f">SSL: ต่อ 1 คน รับประมาณ (รายการ)<small>เช่น 3 → SSL 7 ตัวใช้ 3 คน, 2 ตัวใช้ 1 คน</small><input type="number" id="c_sslPerPerson" value="${c.sslPerPerson || 3}" min="1"></label>
     </div></div>
     <div class="cfgsec"><h3>คิวที่ต้องตรวจก่อน</h3><div class="fields">
@@ -1229,8 +1255,8 @@ function vPeople() {
     <div class="note" id="dfNote" ${dfm.length ? '' : 'hidden'}>${dfm.length ? esc(dfNoteText(dfm)) : ''}</div>
     <div class="row" style="margin-bottom:8px"><span class="sp"></span>
       <button class="btn sm" data-act="allPresent">ทุกคนมา</button><button class="btn sm" data-act="nonePresent">ล้างทั้งหมด</button></div>
-    <p class="muted small" style="margin:0 0 8px">Dimension / Function แบ่งตามกลุ่ม Type PK (ตั้งกลุ่มที่ด้านบน) · Phase 0 หรือไม่ต้องตรวจจะใส่ "-"</p>
-    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>กลุ่ม 1</th><th>Function<br>กลุ่ม 2</th><th>ข้ามคิว<br>SSL</th><th>Delete</th></tr></thead><tbody>
+    <p class="muted small" style="margin:0 0 8px">Dimension / Function แบ่งตามกลุ่ม Type PK (ตั้งกลุ่มที่ด้านบน) · Phase 0 หรือไม่ต้องตรวจจะใส่ "-" · <b>SSL ที่ตรวจรอบนี้ ${S.pool.filter(x => x.ssl && (x.sslDone || x.sslNow === 'now' || p5(x))).length} รายการ</b> — ติ๊ก "รับ SSL รอบนี้" ได้หลายคน ระบบกระจายเท่าๆ กัน</p>
+    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>กลุ่ม 1</th><th>Function<br>กลุ่ม 2</th><th>รับ SSL<br>รอบนี้</th><th>SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
     ${r.map((p, i) => `<tr>
       <td><b>${esc(p.name)}</b></td>
       <td><input type="checkbox" data-r="${i}" data-k="present" ${p.present ? 'checked' : ''} aria-label="${esc(p.name)} มา"></td>
@@ -1238,7 +1264,8 @@ function vPeople() {
       <td><input type="checkbox" data-r="${i}" data-k="df.dim" ${p.df.dim ? 'checked' : ''} aria-label="${esc(p.name)} Dimension"></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.fun1" ${p.df.fun1 ? 'checked' : ''} aria-label="${esc(p.name)} Function กลุ่ม 1"></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.fun2" ${p.df.fun2 ? 'checked' : ''} aria-label="${esc(p.name)} Function กลุ่ม 2"></td>
-      <td><input type="checkbox" data-r="${i}" data-k="sslSkip" ${p.sslSkip ? 'checked' : ''} aria-label="${esc(p.name)} ข้ามคิว SSL"></td>
+      <td><input type="checkbox" data-r="${i}" data-k="sslPick" ${p.sslPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ SSL รอบนี้"></td>
+      <td class="small" title="จำนวนรอบที่เคยได้ SSL ${sslRounds(p.name)}">${esc(sslLastTxt(p.name)) || '<span class="muted">ยังไม่เคย</span>'}</td>
       <td><button class="btn sm danger" data-rm="${i}" aria-label="ลบ ${esc(p.name)}">ลบ</button></td></tr>`).join('')}
     </tbody></table></div>
     <div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="เพิ่มชื่อผู้ตรวจ" aria-label="ชื่อผู้ตรวจใหม่"><button class="btn" data-act="addPerson">เพิ่ม</button></div>
@@ -1246,12 +1273,10 @@ function vPeople() {
   <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง OMI และ SSL (กดชื่อเพื่อดูว่าเคยได้วันไหนบ้าง)</summary>
     <div class="row" style="margin:6px 0 12px"><label class="f" style="flex-direction:row;align-items:center;gap:8px">คิวถัดไปเริ่มที่
       <select id="nextQ">${r.map(p => `<option ${p.name === nxt ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="f" style="flex-direction:row;align-items:center;gap:8px">คิว SSL ถัดไปเริ่มที่
-      <select id="nextSsl">${r.map(p => `<option ${p.name === Core.nextInQueue(r, S.lastSsl) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <span class="muted small">เร่งและ OMI แจกวนตามลำดับรายชื่อ ข้ามคนที่ไม่มา สถิติเก็บเมื่อกด "บันทึกรอบนี้"</span><span class="sp"></span>
+      <span class="muted small">เร่งและ OMI แจกวนตามลำดับรายชื่อ · SSL เลือกคนเองที่ตาราง "ผู้ตรวจรอบนี้" · สถิติเก็บเมื่อกด "บันทึกรอบนี้" (SSL นับเป็นรอบ)</span><span class="sp"></span>
       ${S.log.length ? `<button class="btn sm danger" data-act="clearLog">ล้างสถิติ</button>` : ''}</div>
-    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th>${L.sess.map(k => `<th>${esc(Core.dmy(k.split('|')[0]).slice(0, 5))} ${k.endsWith('0') ? 'เช้า' : 'บ่าย'}</th>`).join('')}<th>รวมเร่ง</th><th>รวม OMI</th><th>รวม SSL</th></tr></thead><tbody>
-    ${L.names.map(n => { const t = L.tot(n); return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td>${L.sess.map(k => `<td>${L.cell(n, k)}</td>`).join('')}<td class="mono">${t.u}</td><td class="mono">${t.o}</td><td class="mono">${t.s}</td></tr>`; }).join('')}
+    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th>${L.sess.map(k => `<th>${esc(Core.dmy(k.split('|')[0]).slice(0, 5))} ${k.endsWith('0') ? 'เช้า' : 'บ่าย'}</th>`).join('')}<th>รวมเร่ง</th><th>รวม OMI</th><th>รวม SSL<br><span class="muted small">(รอบ)</span></th><th>SSL ล่าสุด</th></tr></thead><tbody>
+    ${L.names.map(n => { const t = L.tot(n); return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td>${L.sess.map(k => `<td>${L.cell(n, k)}</td>`).join('')}<td class="mono">${t.u}</td><td class="mono">${t.o}</td><td class="mono">${t.s}</td><td class="small">${esc(sslLastTxt(n)) || '<span class="muted">-</span>'}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${S.log.length ? '' : '<p class="muted small" style="margin:8px 0 0">ยังไม่มีสถิติ จะเริ่มนับเมื่อบันทึกรอบแรก</p>'}
     ${spDetail()}
@@ -1472,7 +1497,7 @@ async function gasPull(silent, auto) {
       try { if (kv.cfg) { Object.assign(S.cfg, JSON.parse(kv.cfg)); } } catch (e) {}
       Object.assign(S.cfg, keep);
       try { if (kv.log) S.log = JSON.parse(kv.log) || []; } catch (e) {}
-      try { if (kv.backlog) { S.backlog = JSON.parse(kv.backlog) || []; S.backlog.forEach(it => Core.enrich(it, S.master)); } } catch (e) {}
+      try { if (kv.backlog) { S.backlog = JSON.parse(kv.backlog) || []; S.backlog.forEach(it => { snapBl(it); Core.enrich(it, S.master); }); } } catch (e) {}
       _gasLast = JSON.stringify(gasPayload());
     }
     if (Array.isArray(j.daily)) {
@@ -1768,7 +1793,7 @@ function runDist() {
   if (nv) { S.tab = 'import'; S.impTab = 'keep'; S.fCheck = 'noVendor'; render(); toast(`ยังมี Vendor Name / Vendor No. ว่าง ${nv} รายการ — กรอกให้ครบก่อนแจกเป้า`, 7000); return; }
   if (!S.pool.length) { toast('ยังไม่มีรายการ'); return; }
   S.pool.forEach(it => Core.enrich(it, S.master));
-  S.result = Core.distribute(S.pool, Object.assign({}, S.cfg, { date: S.date, half: S.half }), S.roster, S.lastQueue, S.lastSsl);
+  S.result = Core.distribute(S.pool, Object.assign({}, S.cfg, { date: S.date, half: S.half }), S.roster, S.lastQueue, sslLastMap());
   S.confirm = false; S.fRes = ''; S.qRes = ''; S.tab = 'result'; render(); window.scrollTo(0, 0);
 }
 async function commit() {
@@ -1779,18 +1804,21 @@ async function commit() {
   const nm = await learnRows(items.map(x => ({ pk: x.pk, mrp: x.mrp || '', ap: x.approver || '', typ: x.type || '', old: x.oldCode || '', halal: x.halal || '', ...(x.isNew ? {} : { a: x.pA.raw || '', d: x.pD.raw || '', f: x.pF.raw || '' }) })));
   const done = items.map(x => x.batch);
   R.items.filter(x => x.status === 'assigned' && x.app && x.app !== '-').forEach(x => {
-    if (x.urgent) S.log.push({ d: S.date, h: S.half, n: x.app, k: 'เร่ง', b: x.batch });
-    if (isOmi(x)) S.log.push({ d: S.date, h: S.half, n: x.app, k: 'OMI', b: x.batch });
-    if (x.ssl) S.log.push({ d: S.date, h: S.half, n: x.app, k: 'SSL', b: x.batch });
+    const base = { d: S.date, h: S.half, n: x.app, b: x.batch, c: x.pk, nm: x.name };
+    if (x.urgent) S.log.push(Object.assign({ k: 'เร่ง' }, base));
+    if (isOmi(x)) S.log.push(Object.assign({ k: 'OMI' }, base));
+    if (x.ssl) S.log.push(Object.assign({ k: 'SSL' }, base));
   });
+  S.roster.forEach(p => { p.sslPick = false; });
   const set = new Set(S.history); done.forEach(b => set.add(b)); S.history = [...set];
   S.backlog = R.items.filter(x => ['carry', 'ssl', 'held'].includes(x.status)).map(x => {
-    const o = Object.assign({}, x); ['pA', 'pD', 'pF', 'app', 'dim', 'fun', 'status', 'flags', 'forceApp', 'forceMode', 'forceTarget', '_sslCarried'].forEach(k => delete o[k]); return o;
+    const o = Object.assign({}, x); o._snap = x._snap || { isNew: !!x.isNew, a: x.pA ? x.pA.raw || '' : '', d: x.pD ? x.pD.raw || '' : '', f: x.pF ? x.pF.raw || '' : '' };
+    ['pA', 'pD', 'pF', 'app', 'dim', 'fun', 'status', 'flags', 'forceApp', 'forceMode', 'forceTarget', '_sslCarried'].forEach(k => delete o[k]); return o;
   });
   S.lastQueue = R.lastQueue || S.lastQueue; S.lastSsl = R.lastSsl || S.lastSsl;
   S.imp = null; S.pool = []; S.result = null; S.confirm = false; S.tab = 'import';
   const n = Core.nextSession(S.date, S.half); S.date = n.date; S.half = n.half;
-  S.backlog.forEach(it => Core.enrich(it, S.master));
+  S.backlog.forEach(it => { snapBl(it); Core.enrich(it, S.master); });
   rebuildPool(); render(); toast(`${bad ? `บันทึกไม่ได้ ${bad} รายการ · ` : ''}บันทึกลงรายการตรวจสอบประจำวันแล้ว ${done.length} รายการ${nm ? ` · อัปเดต Master Phase/MRP ${nm} PK` : ''} ตั้งรอบถัดไปเป็น ${sessLabel()}`);
 }
 
@@ -2006,6 +2034,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'spQ') { S.spQ = t.value; const b = $('#spBody'); if (b) b.innerHTML = spBody(); return; }
   if (t.dataset.cf) {
     const [key, k] = t.dataset.cf.split('|'); COLF[key][k] = t.value.trim();
     if (key === 'im') $('#imBody').innerHTML = imRows(); else if (key === 'ck') $('#ckBody').innerHTML = ckBody(); else if (key === 'rs') $('#resRows').innerHTML = resRowsHtml(); else if (key === 'st') $('#stBody').innerHTML = stBody(); else $('#dyBody').innerHTML = dyRows();
@@ -2018,6 +2047,7 @@ importMaster = withBusy('กำลังอ่านไฟล์และอั�
 importDaily = withBusy('กำลังอ่านไฟล์รายการประจำวัน… ไฟล์ใหญ่อาจใช้เวลาสักครู่ อย่าปิดหน้านี้', importDaily);
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
+  if (t.id === 'spK') { S.spK = t.value; const b = $('#spBody'); if (b) b.innerHTML = spBody(); return; }
   if (t.matches && t.matches('[data-fzto]')) { S[t.dataset.fzto] = t.value; uiSave(); render(); return; }
   if (t.id === 'sDate') { S.date = t.value; S.result = null; if (S.tab !== 'import') render(); save(); return; }
   if (t.id === 'sHalf') { S.half = t.value; S.result = null; if (S.tab !== 'import') render(); save(); return; }
@@ -2082,6 +2112,11 @@ document.addEventListener('change', e => {
     }
     it[d.f] = t.value;
     const td = $(`#e${d.e}${d.f}`); if (td) td.className = t.value === '' ? 'miss' : '';
+    if (d.f === 'app' && t.value && t.value !== '-') {   // กลุ่ม 2: Dimension = คนเดียวกับ Appearance · กลุ่ม 3: Dimension และ Function = คนเดียวกับ Appearance
+      const g = (S.cfg.g3Types || []).includes(it.type) ? 3 : (S.cfg.g2Types || []).includes(it.type) ? 2 : 1;
+      const sync = f => { if (it[f] === '-' ) return; it[f] = t.value; const sel = $(`#e${d.e}${f} select`); if (sel) { if (![...sel.options].some(o => o.value === t.value)) sel.add(new Option(t.value, t.value)); sel.value = t.value; const c = $(`#e${d.e}${f}`); if (c) c.className = ''; } };
+      if (g >= 2) sync('dim'); if (g === 3) sync('fun');
+    }
     updResCounts(); return;
   }
   if (d.mrp) { S.master.mrp[d.mrp] = t.value.trim(); saveMaster(); rebuildPool(); return; }
@@ -2106,7 +2141,7 @@ window.addEventListener('resize', setToph);
   load(); uiLoad(); applyTheme(); initDb();
   const d = defaultSession(); S.date = d.date; S.half = d.half;
   await loadMaster();
-  S.backlog.forEach(it => Core.enrich(it, S.master));
+  S.backlog.forEach(it => { snapBl(it); Core.enrich(it, S.master); });
   rebuildPool(); render();
   if (gasOn()) { gasPull(true); setInterval(() => { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) && !document.hidden) gasPull(true, true); }, 90000); }
 })();
