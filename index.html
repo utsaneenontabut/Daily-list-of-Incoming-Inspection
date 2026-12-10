@@ -1486,7 +1486,7 @@ async function gasPull(silent, auto) {
   if (!gasOn() || _gasBusy) return;
   try {
     const j = await gasGet(auto && (++_gasN % 4) !== 0);   // โพลล์อัตโนมัติ: ดึงรายการประจำวันทุก ~6 นาที ครั้งอื่นดึงเฉพาะชื่อ/คิว (เบากว่ามาก)
-    const people = j.people || [], appr = j.appr || [], kv = j.kv || {};
+    const people = j.people || [], appr = j.appr || [], kv = j.kv || {}, blBefore = JSON.stringify((S.backlog || []).map(x => x.batch));
     const empty = !people.length && !appr.length && !kv.lastQueue && !kv.cfg;
     _gasReady = true;
     if (empty) { _gasLast = ''; queueGas(); if (!silent) toast('ชีตยังว่าง — ส่งข้อมูลปัจจุบันขึ้นไปแล้ว'); }
@@ -1511,8 +1511,13 @@ async function gasPull(silent, auto) {
         const r = Object.assign({}, o, { isNew: /^(true|y|yes|1|new)$/i.test(String(o.isNew || '')) || (ch && !!(l && l.isNew)) }); if (ch) heal.push(r); return r; });
       loc.forEach((l, id) => { if (!seen.has(id) && _unsent.has(id)) { S.daily.push(l); heal.push(l); } });
       if (heal.length) setTimeout(() => gasDaily(heal), 0); S.history = [...new Set([...S.history, ...S.daily.map(r => r.batch).filter(Boolean)])]; saveDailyIdb(); }
-    S.result = null; await saveMaster(true); try { localStorage.setItem(LS, JSON.stringify({ cfg: S.cfg, roster: S.roster, lastQueue: S.lastQueue, lastSsl: S.lastSsl, history: S.history, backlog: S.backlog, log: S.log, daily: [] })); } catch (e) {}
-    S.pool.forEach(it => Core.enrich(it, S.master)); if (!S.imp) rebuildPool(); safeRender();
+    const blChg = blBefore !== JSON.stringify((S.backlog || []).map(x => x.batch)), hadResult = !!S.result;
+    if (!hadResult || blChg) S.result = hadResult && !blChg ? S.result : null;
+    await saveMaster(true); try { localStorage.setItem(LS, JSON.stringify({ cfg: S.cfg, roster: S.roster, lastQueue: S.lastQueue, lastSsl: S.lastSsl, history: S.history, backlog: S.backlog, log: S.log, daily: [] })); } catch (e) {}
+    S.pool.forEach(it => Core.enrich(it, S.master)); if (!S.imp || blChg) rebuildPool();   // มีรายการค้างใหม่จากเครื่องอื่น → รวมเข้ารอบนี้ทันที
+    if (!empty) _gasLast = JSON.stringify(gasPayload());
+    if (blChg && hadResult) toast('มีรายการค้างอัปเดตจากเครื่องอื่น — ผลการแจกที่ค้างอยู่ถูกล้าง กดแจกเป้าใหม่', 8000);
+    safeRender();
     if (!silent) toast(`ดึงจาก Google Sheet แล้ว: ผู้ตรวจ ${S.roster.length} คน · ผู้ปล่อย ${Object.keys(S.master.mrp).length} MRP · รายการประจำวัน ${S.daily.length}`, 5000);
   } catch (e) { if (!silent) toast('เชื่อม Google Sheet ไม่ได้: ' + e.message, 7000); }
 }
