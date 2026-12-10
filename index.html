@@ -217,7 +217,7 @@ const Core = (() => {
     omiTypes: [],          // Type ที่ต้องตรวจในคิว OMI (ว่าง = ทุก Type ของแบรนด์ OMI)
     elfBrands: ['ELF'],
     fullPolicy: 'swap',
-    sslMaxPeople: 4, sslPerPerson: 3,
+    sslMaxPeople: 4, sslPerPerson: 3, recheckDays: 2,
     g2Types: ['STK', 'DISPLAY', 'CARD', 'TAMPER SEAL', 'PAPER', 'LABEL'], // กลุ่ม 2: Dimension = คนเดียวกับ Appearance, Function = ผู้ตรวจ Function กลุ่ม 2
     g3Types: ['BOX', 'PARTITION'],                                         // กลุ่ม 3: Dimension / Function = คนเดียวกับ Appearance (กลุ่ม 1 = Type อื่นทั้งหมด)
     countP5ToCap: false,   // เป้า Phase 5 ทั้ง 3 part นับรวมในโควตา Appearance ของ approver หรือไม่
@@ -335,16 +335,23 @@ const Core = (() => {
   }
 
   /* ---------- กรองซ้ำ + PT ---------- */
-  function filterNew(items, knownBatches) {
+  function filterNew(items, knownBatches, opt) {
     const seen = new Set(knownBatches);
-    const keep = [], dup = [], pt = [];
+    const keep = [], dup = [], pt = [], re = [];
+    const o = opt || {}, recent = o.recent || new Set(), prot = o.protect || new Set(), done = new Set();
     for (const it of items) {
-      if (seen.has(it.batch)) { dup.push(it); continue; }
+      if (seen.has(it.batch)) {
+        // Movement 301 (โอนย้ายเข้าใหม่) แบชซ้ำ: ตรวจใหม่ ถ้าไม่ได้แจกภายในช่วงที่กำหนด
+        if (o.on && String(it.mvt || '').trim() === '301' && !recent.has(it.batch) && !prot.has(it.batch) && !done.has(it.batch) && !isPT(it.pack)) {
+          it.recheck301 = true; done.add(it.batch); keep.push(it); re.push(it); continue;
+        }
+        dup.push(it); continue;
+      }
       if (isPT(it.pack)) { pt.push(it); continue; }
       seen.add(it.batch);
       keep.push(it);
     }
-    return { keep, dup, pt };
+    return { keep, dup, pt, re };
   }
 
   /* ---------- เติม MRP / Phase / Halal ---------- */
@@ -413,12 +420,12 @@ const Core = (() => {
 
     const cands = [];
     for (const it of pool) {
-      const allFive = !it.isNew && it.pA.n === 5 && it.pD.n === 5 && it.pF.n === 5;
+      const allFive = it.recheck301 || !it.isNew && it.pA.n === 5 && it.pD.n === 5 && it.pF.n === 5;
       if (allFive) {
         it.status = 'approver';
         it.app = it.approver || '';
         it.dim = '-'; it.fun = '-';
-        if (!it.approver) warnings.push(`Batch ${it.batch}: Phase 5 ทั้ง 3 part แต่ไม่มีชื่อ approved (MRP ${it.mrp || 'ว่าง'})`);
+        if (!it.approver) warnings.push(`Batch ${it.batch}: ${it.recheck301 ? 'ตรวจซ้ำ (Movement 301)' : 'Phase 5 ทั้ง 3 part'} แต่ไม่มีชื่อ approved (MRP ${it.mrp || 'ว่าง'})`);
         continue;
       }
       if (it.ssl && !it.sslDone && it.sslNow !== 'now') {
@@ -795,11 +802,13 @@ async function importExport(file) {
     const name = wb.SheetNames.includes('Data') ? 'Data' : wb.SheetNames[0];
     const items = Core.parseExport(aoaOf(wb, name));
     const known = new Set([...S.history, ...S.backlog.map(b => b.batch), ...S.daily.map(d => d.batch)]);
-    const f = Core.filterNew(items, known);
-    S.imp = { total: items.length, keep: f.keep, dup: f.dup, pt: f.pt }; S.mvOff = [];
+    const days = S.cfg.recheckDays == null ? 2 : S.cfg.recheckDays, cut = new Date(S.date + 'T00:00:00'); cut.setDate(cut.getDate() - days);
+    const cutIso = `${cut.getFullYear()}-${String(cut.getMonth() + 1).padStart(2, '0')}-${String(cut.getDate()).padStart(2, '0')}`, recent = new Set(S.daily.filter(d => (d.date || '') >= cutIso).map(d => d.batch));
+    const f = Core.filterNew(items, known, { on: true, recent, protect: new Set(S.backlog.map(b => b.batch)) });
+    S.imp = { total: items.length, keep: f.keep, dup: f.dup, pt: f.pt, re: f.re.length }; S.mvOff = [];
     S.fileName = file.name; S.impTab = 'keep';
     rebuildPool();
-    toast(`นำเข้า ${items.length} รายการ ใหม่ ${f.keep.length} ซ้ำ ${f.dup.length} PT ${f.pt.length}`);
+    toast(`นำเข้า ${items.length} รายการ ใหม่ ${f.keep.length} ซ้ำ ${f.dup.length} PT ${f.pt.length}` + (f.re.length ? ` · Movement 301 ตรวจซ้ำ ${f.re.length}` : ''));
   } catch (e) { toast('อ่านไฟล์ไม่ได้: ' + e.message); }
   render();
 }
@@ -1230,6 +1239,8 @@ function vPeople() {
       <label class="f">โควตา Appearance ต่อคน<input type="number" id="c_appCap" value="${c.appCap}" min="1"></label>
       <label class="f">โควตาของคนที่ได้ OMI<small>รับ Appearance ได้สูงสุดกี่ตัว</small><input type="number" id="c_omiCap" value="${c.omiCap}" min="1"></label>
     </div></div>
+    <div class="cfgsec"><h3>Batch ซ้ำ Movement 301</h3><div class="fields">
+      <label class="f">คัดซ้ำออกเมื่อแจกไปแล้วภายใน (วัน)<small>Movement 301 ที่แบชซ้ำ แต่ไม่ได้แจกภายในช่วงนี้ → นำกลับมาตรวจ ใส่ผู้ปล่อยใน Appearance</small><input type="number" id="c_recheckDays" min="0" value="${c.recheckDays == null ? 2 : c.recheckDays}"></label></div></div>
     <div class="cfgsec"><h3>SSL (กรณีไม่ได้เลือกคนเอง)</h3><div class="fields">
       <label class="f">SSL: ผู้ตรวจต่อรอบไม่เกิน (คน)<small>เลือกคนรับ SSL ที่ตาราง "ผู้ตรวจรอบนี้" · ถ้าไม่เลือก ระบบเลือกคนที่ไม่ได้ SSL นานที่สุดให้</small><input type="number" id="c_sslMaxPeople" value="${c.sslMaxPeople || 4}" min="1" max="10"></label>
       <label class="f">SSL: ต่อ 1 คน รับประมาณ (รายการ)<small>เช่น 3 → SSL 7 ตัวใช้ 3 คน, 2 ตัวใช้ 1 คน</small><input type="number" id="c_sslPerPerson" value="${c.sslPerPerson || 3}" min="1"></label>
@@ -2132,6 +2143,7 @@ document.addEventListener('change', e => {
   if (t.id && t.id.startsWith('c_')) {
     const k = t.id.slice(2), list = v => v.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
     if (['appCap', 'omiCap', 'sslMaxPeople', 'sslPerPerson'].includes(k)) S.cfg[k] = Math.max(1, parseInt(t.value) || Core.DEFAULT_CFG[k]);
+    else if (k === 'recheckDays') S.cfg[k] = Math.max(0, parseInt(t.value) || 0);
     else if (['omiBrands', 'omiTypes', 'elfBrands', 'g2Types', 'g3Types'].includes(k)) S.cfg[k] = list(t.value);
     else if (k === 'fullPolicy') S.cfg[k] = t.value;
     else S.cfg[k] = t.checked;
