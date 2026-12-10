@@ -735,7 +735,7 @@ async function clearMaster(k) {
   await saveMaster(); save(); rebuildPool(); render();
   toast(`ล้าง${label}แล้ว — อัปโหลดไฟล์ใหม่ได้เลย`, 6000);
 }
-async function saveMaster(noShare) { try { await idb.set('master', S.master); } catch (e) { if (!DB) toast('บันทึก master ในเครื่องไม่ได้ ใช้ได้เฉพาะรอบนี้'); } if (!noShare) queueMaster(); }
+async function saveMaster(noShare) { try { await idb.set('master', S.master); } catch (e) { if (!DB) toast('บันทึก master ในเครื่องไม่ได้ ใช้ได้เฉพาะรอบนี้'); } if (!noShare) { queueMaster(); if (gasOn()) queueGas(); } }
 let _busyN = 0;
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 async function busyMsg(msg) { const b = $('#busy'); if (!b) return; $('#busyTx').textContent = msg; b.hidden = false; await paint(); }
@@ -1455,12 +1455,13 @@ function gasPayload() {
   const cfg = Object.assign({}, S.cfg); GAS_SKIP.forEach(k => delete cfg[k]);
   return { people: S.roster.map(p => [p.name, p.present ? '✓' : '', p.app ? '✓' : '', p.cap || '', p.df.dim ? '✓' : '', p.df.fun1 ? '✓' : '', p.df.fun2 ? '✓' : '']),
     appr: Object.keys(S.master.mrp).sort().map(k => [k, S.master.mrp[k]]),
-    kv: { lastQueue: S.lastQueue || '', lastSsl: S.lastSsl || '', cfg: JSON.stringify(cfg), backlog: JSON.stringify(S.backlog), log: JSON.stringify((S.log || []).slice(-800)) } };
+    kv: { lastQueue: S.lastQueue || '', lastSsl: S.lastSsl || '', cfg: JSON.stringify(cfg), backlog: JSON.stringify(S.backlog), log: JSON.stringify((S.log || []).slice(-800)), typ: JSON.stringify(S.master.typ || {}) } };
 }
-let _gasLast = '', _gasT = 0, _gasBusy = false;
+let _gasLast = '', _gasT = 0, _gasBusy = false, _gasReady = false;   // _gasReady: ดึงจากชีตสำเร็จอย่างน้อย 1 ครั้งแล้วจึงอนุญาตให้เขียนกลับ (กันเครื่องใหม่เอาค่าเริ่มต้นไปทับชีต)
 function queueGas() {
   clearTimeout(_gasT);
   _gasT = setTimeout(async () => {
+    if (!_gasReady) return;
     const pl = gasPayload(), js = JSON.stringify(pl); if (js === _gasLast) return;
     _gasBusy = true;
     try { await gasCall(Object.assign({ action: 'state' }, pl)); _gasLast = js; } catch (e) { toast('บันทึกขึ้น Google Sheet ไม่สำเร็จ: ' + e.message, 6000); }
@@ -1487,12 +1488,14 @@ async function gasPull(silent, auto) {
     const j = await gasGet(auto && (++_gasN % 4) !== 0);   // โพลล์อัตโนมัติ: ดึงรายการประจำวันทุก ~6 นาที ครั้งอื่นดึงเฉพาะชื่อ/คิว (เบากว่ามาก)
     const people = j.people || [], appr = j.appr || [], kv = j.kv || {};
     const empty = !people.length && !appr.length && !kv.lastQueue && !kv.cfg;
+    _gasReady = true;
     if (empty) { _gasLast = ''; queueGas(); if (!silent) toast('ชีตยังว่าง — ส่งข้อมูลปัจจุบันขึ้นไปแล้ว'); }
     else {
       const roster = []; people.forEach(r => { const n = clean(r[0]); if (!n || roster.some(p => p.name === n)) return; roster.push(Object.assign(newPerson(n), { present: tick(r[1]), app: tick(r[2]), cap: Math.max(0, parseInt(r[3]) || 0), df: { dim: tick(r[4]), fun1: tick(r[5]), fun2: tick(r[6]) } })); });
       const mrp = {}; appr.forEach(r => { const k = clean(r[0]), v = clean(r[1]); if (k && v) mrp[k] = v; });
       const keep = {}; GAS_SKIP.forEach(k => { keep[k] = S.cfg[k]; });
-      if (roster.length) S.roster = roster; if (Object.keys(mrp).length) S.master.mrp = mrp;
+      if (roster.length) S.roster = roster; S.master.mrp = mrp;   // ตามชีตเสมอ (ลบที่เครื่องหนึ่ง เครื่องอื่นก็หายตาม)
+      try { if (kv.typ) S.master.typ = Object.assign({}, S.master.typ || {}, JSON.parse(kv.typ) || {}); } catch (e) {}
       S.lastQueue = kv.lastQueue || ''; S.lastSsl = kv.lastSsl || '';
       try { if (kv.cfg) { Object.assign(S.cfg, JSON.parse(kv.cfg)); } } catch (e) {}
       Object.assign(S.cfg, keep);
@@ -1756,7 +1759,7 @@ function vMaster() {
   </div>
   <details class="fold" style="margin-top:14px" ${S.fmTeam ? 'open' : ''}><summary>ใช้ร่วมกันในทีม</summary>
     <div class="foldb"><b>Google Sheet (Apps Script)</b> <span class="muted small">ซิงค์ผู้ตรวจ ผู้ปล่อย คิว และรายการประจำวัน · ตั้งค่าตาม gas/README.md</span>
-      <div class="row" style="margin-top:6px"><input type="text" id="gUrl" placeholder="URL เว็บแอป Apps Script" value="${esc(S.cfg.gasUrl || '')}" style="flex:2;min-width:240px"><input type="text" id="gTok" placeholder="TOKEN" value="${esc(S.cfg.gasToken || '')}" style="flex:1;min-width:160px"><button class="btn primary" data-act="gasConnect">เชื่อมต่อ</button>${gasOn() ? '<button class="btn" data-act="gasPull">ดึงล่าสุด</button>' : ''}</div>
+      <div class="row" style="margin-top:6px"><input type="text" id="gUrl" placeholder="URL เว็บแอป Apps Script" value="${esc(S.cfg.gasUrl || '')}" style="flex:2;min-width:240px"><input type="text" id="gTok" placeholder="TOKEN" value="${esc(S.cfg.gasToken || '')}" style="flex:1;min-width:160px"><button class="btn primary" data-act="gasConnect">เชื่อมต่อ</button>${gasOn() ? '<button class="btn" data-act="gasPull">ดึงล่าสุด</button><button class="btn" data-act="gasPush" title="ใช้ข้อมูลของเครื่องนี้เป็นหลัก เขียนทับชีต">ส่งขึ้นชีต</button>' : ''}</div>
       <div class="row" style="margin-top:12px"><b>ไฟล์ส่งต่องาน</b> <span class="muted small">ทางเลือกเมื่อไม่ใช้ Google Sheet</span><span class="sp"></span><button class="btn" data-act="dlHandoff">ดาวน์โหลด (.zip)</button>
       <label class="btn" for="m_handoff" style="cursor:pointer">โหลดไฟล์…</label><input type="file" id="m_handoff" data-m="handoff" accept=".zip,.json" hidden></div></div></details>
   <div class="row" style="margin-top:10px"><button class="btn sm" data-act="dlMaster">Export Master (.xlsx)</button><span class="sp"></span><button class="btn primary" data-go="import">ถัดไป: นำเข้าไฟล์ Export →</button></div>
@@ -1992,7 +1995,8 @@ document.addEventListener('click', e => {
   else if (a === 'dlMissing') dlMissing();
   else if (a === 'dlMaster') dlMaster();
   else if (a === 'dlHandoff') exportHandoff();
-  else if (a === 'gasConnect') { S.fmTeam = true; S.cfg.gasUrl = ($('#gUrl').value || '').trim(); S.cfg.gasToken = ($('#gTok').value || '').trim(); save(); gasPull(false); }
+  else if (a === 'gasPush') { if (confirm('ใช้ข้อมูลของเครื่องนี้ (ผู้ตรวจ เงื่อนไข ผู้ปล่อย) เขียนทับใน Google Sheet และเครื่องอื่นจะได้ตามนี้ ยืนยัน?')) { _gasReady = true; _gasLast = ''; queueGas(); toast('กำลังส่งขึ้นชีต…'); } }
+  else if (a === 'gasConnect') { S.fmTeam = true; S.cfg.gasUrl = ($('#gUrl').value || '').trim(); S.cfg.gasToken = ($('#gTok').value || '').trim(); _gasReady = false; save(); gasPull(false); }
   else if (a === 'gasPull') gasPull(false);
   else if (a === 'mclr') {
     if (S.clrArm !== d.k) { S.clrArm = d.k; render(); setTimeout(() => { if (S.clrArm === d.k) { S.clrArm = ''; if (S.tab === 'master') render(); } }, 5000); }
