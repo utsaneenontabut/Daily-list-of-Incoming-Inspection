@@ -568,7 +568,7 @@ const Core = (() => {
     // กลุ่ม 2 (STK, DISPLAY, CARD, TAMPER SEAL, PAPER, LABEL): Dimension = คนเดียวกับ Appearance, Function = ผู้ตรวจที่ติ๊ก Function กลุ่ม 2
     // กลุ่ม 3 (BOX, PARTITION): Dimension / Function = คนเดียวกับ Appearance
     const groupOf = t => (cfg.g3Types.includes(t) ? 3 : cfg.g2Types.includes(t) ? 2 : 1);
-    const DF_LABEL = { dim: 'Dimension', fun1: 'Function กลุ่ม 1', fun2: 'Function กลุ่ม 2' };
+    const DF_LABEL = { dim: 'Dimension', fun1: 'Function (Primary)', fun2: 'Function (Secondary)' };
     const load = { dim: {}, fun1: {}, fun2: {} };
     for (const [field, pk] of [['dim', 'pD'], ['fun', 'pF']]) {
       for (const it of items.filter(x => x.status === 'assigned')) {
@@ -1167,7 +1167,7 @@ function vCheck() {
       <div class="step"><span class="no">ขั้น 1</span>${typeSel()}</div>
       <div class="step"><span class="no">ขั้น 2</span>${stat('vendorX', 'Vendor ว่าง / Auto', n.vendorX, c, 'bad')}${n.vAuto ? `<button class="btn sm" data-act="vOkAll">ยืนยัน Vendor อัตโนมัติ (${n.vAuto})</button>` : ''}</div>
       <div class="step"><span class="no">ขั้น 3</span>${stat('mrpX', 'MRP ว่าง / เปลี่ยนแปลง / ไม่มีใน Phase', n.mrpX, c, 'bad')}</div>
-      <div class="step"><span class="no">ขั้น 4</span>${stat('p5a', 'Phase 5 (Appearance)', n.p5a, c)}<button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'} title="เลือกรายการก่อน แล้วกดเพื่อตั้ง Phase 5 ทั้ง 3 part">ยืนยัน Phase 5 ทั้ง 3 part</button></div>
+      <div class="step"><span class="no">ขั้น 4</span>${stat('p5a', 'Phase 5 (Appearance)', n.p5a, c)}</div>
       <div class="step"><span class="no">ขั้น 5</span>${stat('isNew', 'New', n.isNew, c)}</div>
       <div class="step"><span class="no">ขั้น 6</span>${stat('ssl', 'SSL', n.ssl, c, 'warn')}</div>
       <div class="step"><span class="no">ขั้น 7</span>${stat('urgent', 'เร่ง', n.urgent, c)}</div>
@@ -1181,6 +1181,7 @@ function vCheck() {
     <button class="btn sm" data-act="ksAll">เลือกทั้งหมดที่แสดง</button><button class="btn sm" data-act="ksNone">ล้าง</button>
     <span class="sdiv"></span><span class="muted small">SSL ที่เลือก</span>
     <button class="btn sm" data-act="sslSel" data-v="now" data-ns ${S.ckSel.size ? '' : 'disabled'}>ตรวจรอบนี้</button><button class="btn sm" data-act="sslSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>ยกไปรอบถัดไป</button>
+    ${S.fCheck === 'p5a' ? `<span class="sdiv"></span><button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'}>ยืนยัน Phase 5 ทั้ง 3 part</button>` : ''}
     ${n.ssl ? `<span class="sdiv"></span><span class="muted small">SSL ทั้งหมด (${n.ssl})</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไป</button>` : ''}
     <span class="sp"></span><button class="btn sm dlbtn" data-act="dlMissing" title="ไฟล์สำหรับนำไปอัปเดตฐานข้อมูลต้นทาง">⬇ Export รายการ PK ไม่มี MRP / Phase ที่เปลี่ยน</button></div>
   ${typeDl()}
@@ -1248,7 +1249,7 @@ function spDetail() {
     <select id="spK" aria-label="กรองประเภท"><option value="">ทุกประเภท</option>${['เร่ง', 'OMI', 'SSL'].map(t => `<option ${S.spK === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     ${all.length ? `<div class="tw free" style="max-width:760px;max-height:360px;overflow:auto"><table><thead><tr><th>วันที่</th><th>รอบ</th><th>ประเภท</th><th>Code</th><th>Name</th><th>Batch</th></tr></thead><tbody id="spBody">${spBody()}</tbody></table></div>` : '<p class="muted small">ยังไม่เคยได้รับ</p>'}</div>`;
 }
-const DF_KEYS = [['dim', 'Dimension'], ['fun1', 'Function กลุ่ม 1'], ['fun2', 'Function กลุ่ม 2']];
+const DF_KEYS = [['dim', 'Dimension'], ['fun1', 'Function (Primary)'], ['fun2', 'Function (Secondary)']];
 const dfMissing = () => DF_KEYS.filter(([k]) => !S.roster.some(p => p.present && p.df[k])).map(x => x[1]);
 const dfNoteText = m => `ยังไม่ได้ติ๊กผู้ตรวจ ${m.join(' / ')} ในรอบนี้ รายการที่ต้องใช้ช่องนั้นจะมีช่องว่างใน Dimension/Function`;
 function vPeople() {
@@ -1276,10 +1277,10 @@ function vPeople() {
       <label class="f">คิว OMI · รหัสแบรนด์<small>เฉพาะคิว OMI (จำกัดจำนวนต่อคนตามโควตา OMI)</small><input type="text" id="c_omiBrands" placeholder="OMI" value="${esc(c.omiBrands.join(', '))}"></label>
       <label class="f">คิว OMI · Type ที่ต้องตรวจ<small>เช่น TUBE, CAP · ว่าง = ทุก Type ของ OMI</small><input type="text" id="c_omiTypes" placeholder="เช่น TUBE, CAP" value="${esc((c.omiTypes || []).join(', '))}"></label>
     </div></div>
-    <div class="cfgsec"><h3>กลุ่ม Type ของ Dimension / Function</h3><div class="fields">
-      <label class="f">กลุ่ม 1 · Type อื่นทั้งหมด<small>Type ที่ไม่ใช่กลุ่ม 2 / 3 (ไม่ต้องกรอก)</small><input type="text" value="(ทุก Type ที่เหลือ)" disabled></label>
-      <label class="f">กลุ่ม 2 · Type<small>Dim = คนเดียวกับ Appearance · Function = กลุ่ม 2</small><input type="text" id="c_g2Types" value="${esc(c.g2Types.join(', '))}"></label>
-      <label class="f">กลุ่ม 3 · Type<small>Dim / Function = คนเดียวกับ Appearance</small><input type="text" id="c_g3Types" value="${esc(c.g3Types.join(', '))}"></label>
+    <div class="cfgsec"><h3>Category (PK Type)</h3><div class="fields">
+      <label class="f">Primary Type<input type="text" value="(ทุก Type ที่เหลือ)" disabled></label>
+      <label class="f">Secondary Type<input type="text" id="c_g2Types" value="${esc(c.g2Types.join(', '))}"></label>
+      <label class="f">Tertiary Type<input type="text" id="c_g3Types" value="${esc(c.g3Types.join(', '))}"></label>
     </div></div>
     <div class="cfgsec"><h3>เมื่อครบโควตา</h3><div class="fields">
       <label class="f">เมื่อมีตัวเร่ง / ตรวจก่อน (ELF) แต่โควตาเต็ม<small>ตัวเร่งและ ELF ห้ามค้าง</small><select id="c_fullPolicy"><option value="swap" ${c.fullPolicy !== 'extra' ? 'selected' : ''}>สลับ: ค้างตัวอื่น แล้วแจกตัวเร่ง/ELF</option><option value="extra" ${c.fullPolicy === 'extra' ? 'selected' : ''}>แจกเพิ่มเกินโควตา</option></select></label>
@@ -1292,15 +1293,14 @@ function vPeople() {
     <div class="note" id="dfNote" ${dfm.length ? '' : 'hidden'}>${dfm.length ? esc(dfNoteText(dfm)) : ''}</div>
     <div class="row" style="margin-bottom:8px"><span class="sp"></span>
       <button class="btn sm" data-act="allPresent">ทุกคนมา</button><button class="btn sm" data-act="nonePresent">ล้างทั้งหมด</button></div>
-    <p class="muted small" style="margin:0 0 8px">Dimension / Function แบ่งตามกลุ่ม Type PK (ตั้งกลุ่มที่ด้านบน) · Phase 0 หรือไม่ต้องตรวจจะใส่ "-" · <b>SSL ที่ตรวจรอบนี้ ${S.pool.filter(x => x.ssl && (x.sslDone || x.sslNow === 'now' || p5(x))).length} รายการ</b> — ติ๊ก "รับ SSL รอบนี้" ได้หลายคน ระบบกระจายเท่าๆ กัน</p>
-    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>กลุ่ม 1</th><th>Function<br>กลุ่ม 2</th><th>รับ เร่ง<br>รอบนี้</th><th>เร่งล่าสุด</th><th>รับ OMI<br>รอบนี้</th><th>OMI ล่าสุด</th><th>รับ SSL<br>รอบนี้</th><th>SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
+    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>(Primary)</th><th>Function<br>(Secondary)</th><th>รับ เร่ง<br>รอบนี้</th><th>เร่งล่าสุด</th><th>รับ OMI<br>รอบนี้</th><th>OMI ล่าสุด</th><th>รับ SSL<br>รอบนี้</th><th>SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
     ${r.map((p, i) => `<tr>
       <td><b>${esc(p.name)}</b></td>
       <td><input type="checkbox" data-r="${i}" data-k="present" ${p.present ? 'checked' : ''} aria-label="${esc(p.name)} มา"></td>
       <td><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" data-r="${i}" data-k="app" ${p.app ? 'checked' : ''} aria-label="${esc(p.name)} ตรวจ Appearance"><input type="number" min="1" max="30" data-r="${i}" data-k="cap" value="${p.cap || ''}" placeholder="${c.appCap}" ${p.app ? '' : 'disabled'} style="width:64px" aria-label="โควตา Appearance ${esc(p.name)}"></div></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.dim" ${p.df.dim ? 'checked' : ''} aria-label="${esc(p.name)} Dimension"></td>
-      <td><input type="checkbox" data-r="${i}" data-k="df.fun1" ${p.df.fun1 ? 'checked' : ''} aria-label="${esc(p.name)} Function กลุ่ม 1"></td>
-      <td><input type="checkbox" data-r="${i}" data-k="df.fun2" ${p.df.fun2 ? 'checked' : ''} aria-label="${esc(p.name)} Function กลุ่ม 2"></td>
+      <td><input type="checkbox" data-r="${i}" data-k="df.fun1" ${p.df.fun1 ? 'checked' : ''} aria-label="${esc(p.name)} Function (Primary)"></td>
+      <td><input type="checkbox" data-r="${i}" data-k="df.fun2" ${p.df.fun2 ? 'checked' : ''} aria-label="${esc(p.name)} Function (Secondary)"></td>
       <td><input type="checkbox" data-r="${i}" data-k="urgPick" ${p.urgPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับเร่งรอบนี้"></td>
       <td class="small">${esc(sslLastTxt(p.name, 'เร่ง')) || '<span class="muted">-</span>'}</td>
       <td><input type="checkbox" data-r="${i}" data-k="omiPick" ${p.omiPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ OMI รอบนี้"></td>
