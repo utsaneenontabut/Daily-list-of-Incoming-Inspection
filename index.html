@@ -47,6 +47,14 @@ h2{font-size:13.5px;letter-spacing:-.005em}
 .busy .bar{position:absolute;left:0;bottom:0;height:3px;width:30%;background:currentColor;opacity:.6;animation:bbar 1.2s ease-in-out infinite}
 @keyframes bsp{to{transform:rotate(360deg)}}@keyframes bbar{0%{left:-30%}100%{left:100%}}
 @media (prefers-reduced-motion:reduce){.busy .spin,.busy .bar{animation:none}}
+/* เส้นตารางชัดเจน + สลับสีแถว + ไฮไลต์แถวที่ชี้ */
+tbody td{border-bottom:1px solid rgba(100,115,140,.38);border-right:1px solid rgba(100,115,140,.16)}
+thead th{border-bottom:2px solid rgba(100,115,140,.55);border-right:1px solid rgba(100,115,140,.2)}
+tbody tr:nth-child(even) td{background-image:linear-gradient(rgba(90,110,150,.08),rgba(90,110,150,.08))}
+tbody tr:hover td{background-image:linear-gradient(rgba(59,91,219,.16),rgba(59,91,219,.16))}
+.btn.savebtn{background:#2b8a3e;border-color:#2b8a3e;color:#fff;font-weight:700;font-size:14px;padding:8px 18px;box-shadow:0 0 0 3px rgba(43,138,62,.25)}.btn.savebtn:hover{background:#237032}
+.stickbar{position:sticky;top:var(--toph,48px);z-index:9;background:var(--bg);padding:8px 0;margin:0 0 8px !important;border-bottom:1px solid var(--line)}
+.btn.dlbtn{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:600}.btn.dlbtn:hover{background:#d9480f}
 </style></head><body>
 <title>Daily list of Incoming Inspection</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -191,7 +199,7 @@ label.f small{color:var(--muted);font-size:11.5px;line-height:1.35}
 <div class="top" id="top">
   <div class="in">
     <div class="bar">
-      <h1>Daily list of Incoming Inspection<small>นำเข้า Export จาก SAP · กรอง · แจกผู้ตรวจ · ใบเป้าหมายรายคน</small></h1>
+      <h1>Daily list of Incoming Inspection</h1>
       <div class="session">
         <div class="session pick"><b>▶ เลือกวันที่และรอบที่จะตรวจ</b>
         <label>วันที่ตรวจสอบ<input type="date" id="sDate"></label>
@@ -1033,7 +1041,7 @@ const filterSpec = (key, cols, src) => cols.filter(c => COLF[key][c.k]).map(c =>
   return { c, q, exact: src.some(x => String(c.v(x) ?? '').toLowerCase() === q) };
 });
 const colOk = (spec, it) => spec.every(({ c, q, exact }) => { const v = String(c.v(it) ?? '').toLowerCase(); return exact ? v === q : v.includes(q); });
-const countFilters = key => Object.values(COLF[key]).filter(Boolean).length + (key === 'ck' && S.fCheck ? 1 : 0) + (key === 'rs' && S.fRes ? 1 : 0);
+const countFilters = key => Object.values(COLF[key]).filter(Boolean).length + (key === 'ck' && S.fCheck ? 1 : 0) + (key === 'ck' && S.qf && S.qf.type ? 1 : 0) + (key === 'rs' && S.fRes ? 1 : 0);
 const fbarInner = key => { const n = countFilters(key); return n ? `<button class="btn sm" data-clrf="${key}">ล้างตัวกรองทั้งหมด (${n})</button><span class="muted small">กำลังกรอง ${n} หัวข้อ</span>` : ''; };
 const fbarHtml = key => `<div class="fbar" data-fb="${key}">${fbarInner(key)}</div>`;
 const updFbar = key => { const e = document.querySelector(`[data-fb="${key}"]`); if (e) e.innerHTML = fbarInner(key); };
@@ -1084,7 +1092,7 @@ function mvPanel() {
   [...i.keep, ...i.dup, ...i.pt].forEach(x => { const k = x.mvt || ''; cnt[k] = (cnt[k] || 0) + 1; });
   const ks = Object.keys(cnt).sort();
   if (!ks.length || (ks.length === 1 && ks[0] === '')) return '';
-  return `<div class="panel" style="margin-top:14px"><h2>เลือก Movement Type ที่ต้องการนำเข้า</h2><p class="muted small" style="margin:0 0 8px">ติ๊กออก = ตัดออกจากรอบนี้</p><div class="row">${ks.map(k => `<label class="chk chip"><input type="checkbox" data-mv="${esc(k)}" ${S.mvOff.includes(k) ? '' : 'checked'}><span>${esc(k || '(ว่าง)')} <b class="mono">${cnt[k]}</b></span></label>`).join('')}</div></div>`;
+  return `<div class="panel" style="margin-top:14px"><h2>เลือก Movement Type ที่ต้องการนำเข้า</h2><div class="row">${ks.map(k => `<label class="chk chip"><input type="checkbox" data-mv="${esc(k)}" ${S.mvOff.includes(k) ? '' : 'checked'}><span>${esc(k || '(ว่าง)')} <b class="mono">${cnt[k]}</b></span></label>`).join('')}</div></div>`;
 }
 function vImport() {
   const i = S.imp, bl = S.backlog;
@@ -1153,34 +1161,29 @@ function vCheck() {
   if (S._vl !== S.daily.length) { S._vl = S.daily.length; fillVendors(S.pool); }
   if (!S.pool.length) return `<div class="panel empty">ยังไม่มีรายการ นำเข้าไฟล์ Export ด้านบนก่อน</div>`;
   const n = ckCounts(), c = S.fCheck || 'all';
-  return `<div class="toolbar">
+  return `${fbarHtml('ck')}<div class="toolbar">
     <div class="steps">
       <div class="step"><span class="no">&nbsp;</span>${stat('all', 'ทั้งหมด', S.pool.length, c)}</div>
       <div class="step"><span class="no">ขั้น 1</span>${typeSel()}</div>
-      <div class="step"><span class="no">ขั้น 2</span>${stat('vendorX', 'Vendor ว่าง / Auto', n.vendorX, c, 'bad')}</div>
+      <div class="step"><span class="no">ขั้น 2</span>${stat('vendorX', 'Vendor ว่าง / Auto', n.vendorX, c, 'bad')}${n.vAuto ? `<button class="btn sm" data-act="vOkAll">ยืนยัน Vendor อัตโนมัติ (${n.vAuto})</button>` : ''}</div>
       <div class="step"><span class="no">ขั้น 3</span>${stat('mrpX', 'MRP ว่าง / เปลี่ยนแปลง / ไม่มีใน Phase', n.mrpX, c, 'bad')}</div>
-      <div class="step"><span class="no">ขั้น 4</span>${stat('p5a', 'Phase 5 (Appearance)', n.p5a, c)}</div>
+      <div class="step"><span class="no">ขั้น 4</span>${stat('p5a', 'Phase 5 (Appearance)', n.p5a, c)}<button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'} title="เลือกรายการก่อน แล้วกดเพื่อตั้ง Phase 5 ทั้ง 3 part">ยืนยัน Phase 5 ทั้ง 3 part</button></div>
       <div class="step"><span class="no">ขั้น 5</span>${stat('isNew', 'New', n.isNew, c)}</div>
       <div class="step"><span class="no">ขั้น 6</span>${stat('ssl', 'SSL', n.ssl, c, 'warn')}</div>
       <div class="step"><span class="no">ขั้น 7</span>${stat('urgent', 'เร่ง', n.urgent, c)}</div>
+      <div class="step"><span class="no">&nbsp;</span>${stat('noAp', 'MRP ไม่มีผู้ปล่อย', n.noAp, c, 'bad')}</div>
+      <div class="step"><span class="no">&nbsp;</span>${stat('phChg', 'Phase ที่แก้ไข', n.phChg, c, 'warn')}</div>
     </div>
     <span class="sp"></span>
     <button class="btn primary" data-go="people">เลือกผู้ตรวจ →</button>
   </div>
   <div class="selbar"><span class="muted small">เลือกแล้ว <b id="ksn">${S.ckSel.size}</b></span>
     <button class="btn sm" data-act="ksAll">เลือกทั้งหมดที่แสดง</button><button class="btn sm" data-act="ksNone">ล้าง</button>
-    <span class="sdiv"></span>
-    <button class="btn sm" data-act="sslSel" data-v="now" data-ns ${S.ckSel.size ? '' : 'disabled'}>SSL: ตรวจรอบนี้</button><button class="btn sm" data-act="sslSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>SSL: ยกไปรอบถัดไป</button>
-    <span class="sdiv"></span>
-    <button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'}>ยืนยัน Phase 5 ทั้ง 3 part</button></div>
-  <details class="fold" data-fold="ckmore" style="margin:0 0 8px" ${S.fold && S.fold.ckmore === true ? 'open' : ''}><summary>เครื่องมือเพิ่มเติม</summary><div class="foldb">
-    <div class="stats" style="margin-bottom:8px"><span class="muted small" style="align-self:center">กรองเพิ่ม</span>${stat('noAp', 'MRP ไม่มีชื่อผู้ปล่อย', n.noAp, c, 'bad')}${stat('phChg', 'Phase ที่แก้ไข', n.phChg, c, 'warn')}</div>
-    <div class="toolbar" style="margin:0 0 6px">
-      ${n.ssl ? `<span class="muted small">SSL ${n.ssl} รายการ</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้ทั้งหมด</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไปทั้งหมด</button>` : ''}
-      ${n.vAuto ? `<button class="btn sm" data-act="vOkAll">ยืนยัน Vendor อัตโนมัติทั้งหมด (${n.vAuto})</button>` : ''}
-      <button class="btn sm" data-act="dlMissing">ดึง PK ไม่มี MRP / Phase ที่เปลี่ยน (.xlsx)</button></div>
-    <p class="muted small" style="margin:0">กดกล่องด้านบนเพื่อกรอง · Type PK สีแดงให้กรอกเอง ระบบจำไว้ · New ได้ Phase 1 อัตโนมัติ</p></div></details>
-  ${qfBar()}${fbarHtml('ck')}${typeDl()}
+    <span class="sdiv"></span><span class="muted small">SSL ที่เลือก</span>
+    <button class="btn sm" data-act="sslSel" data-v="now" data-ns ${S.ckSel.size ? '' : 'disabled'}>ตรวจรอบนี้</button><button class="btn sm" data-act="sslSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>ยกไปรอบถัดไป</button>
+    ${n.ssl ? `<span class="sdiv"></span><span class="muted small">SSL ทั้งหมด (${n.ssl})</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไป</button>` : ''}
+    <span class="sp"></span><button class="btn sm dlbtn" data-act="dlMissing" title="ไฟล์สำหรับนำไปอัปเดตฐานข้อมูลต้นทาง">⬇ Export รายการ PK ไม่มี MRP / Phase ที่เปลี่ยน</button></div>
+  ${typeDl()}
   <div class="tw"><table><thead>${gridHead('ck', ckCols)}</thead><tbody id="ckBody">${ckBody()}</tbody></table></div>`;
 }
 async function dlMissing() {
@@ -1260,18 +1263,18 @@ function vPeople() {
   <details class="panel" data-fold="cfg" ${fo('cfg')}><summary>เงื่อนไข</summary><div style="margin-top:12px">
     <div class="cfgsec"><h3>โควตา</h3><div class="fields">
       <label class="f">โควตา Appearance ต่อคน<input type="number" id="c_appCap" value="${c.appCap}" min="1"></label>
-      <label class="f">โควตาของคนที่ได้ OMI<small>รับ Appearance ได้สูงสุดกี่ตัว</small><input type="number" id="c_omiCap" value="${c.omiCap}" min="1"></label>
+      <label class="f">โควตา Appearance ต่อคน (มีตรวจ OMI)<input type="number" id="c_omiCap" value="${c.omiCap}" min="1"></label>
     </div></div>
     <div class="cfgsec"><h3>Batch ซ้ำ Movement 301</h3><div class="fields">
       <label class="f">คัดซ้ำออกเมื่อแจกไปแล้วภายใน (วัน)<small>Movement 301 ที่แบชซ้ำ แต่ไม่ได้แจกภายในช่วงนี้ → นำกลับมาตรวจ ใส่ผู้ปล่อยใน Appearance</small><input type="number" id="c_recheckDays" min="0" value="${c.recheckDays == null ? 2 : c.recheckDays}"></label></div></div>
     <div class="cfgsec"><h3>SSL (กรณีไม่ได้เลือกคนเอง)</h3><div class="fields">
       <label class="f">SSL: ผู้ตรวจต่อรอบไม่เกิน (คน)<small>เลือกคนรับ SSL ที่ตาราง "ผู้ตรวจรอบนี้" · ถ้าไม่เลือก ระบบเลือกคนที่ไม่ได้ SSL นานที่สุดให้</small><input type="number" id="c_sslMaxPeople" value="${c.sslMaxPeople || 4}" min="1" max="10"></label>
-      <label class="f">SSL: ต่อ 1 คน รับประมาณ (รายการ)<small>เช่น 3 → SSL 7 ตัวใช้ 3 คน, 2 ตัวใช้ 1 คน</small><input type="number" id="c_sslPerPerson" value="${c.sslPerPerson || 3}" min="1"></label>
+      <label class="f">SSL: จำนวนรายการต่อ 1 คน<input type="number" id="c_sslPerPerson" value="${c.sslPerPerson || 3}" min="1"></label>
     </div></div>
     <div class="cfgsec"><h3>คิวที่ต้องตรวจก่อน</h3><div class="fields">
+      <label class="f">รหัสแบรนด์ตรวจก่อน<small>ใส่แบรนด์ที่บังคับต้องตรวจก่อน เช่น ELF, ABC (คั่นด้วย ,) · ได้รับแจกก่อนรายการทั่วไป และห้ามค้าง</small><input type="text" id="c_elfBrands" placeholder="ELF" value="${esc(c.elfBrands.join(', '))}"></label>
+      <label class="f">คิว OMI · รหัสแบรนด์<small>เฉพาะคิว OMI (จำกัดจำนวนต่อคนตามโควตา OMI)</small><input type="text" id="c_omiBrands" placeholder="OMI" value="${esc(c.omiBrands.join(', '))}"></label>
       <label class="f">คิว OMI · Type ที่ต้องตรวจ<small>เช่น TUBE, CAP · ว่าง = ทุก Type ของ OMI</small><input type="text" id="c_omiTypes" placeholder="เช่น TUBE, CAP" value="${esc((c.omiTypes || []).join(', '))}"></label>
-      <label class="f">คิว OMI · รหัสแบรนด์<small>เฉพาะคิว OMI (จำกัดจำนวนต่อคนตามโควตา OMI) · ตัวอักษรตำแหน่ง 4-6 ของ PK Code</small><input type="text" id="c_omiBrands" placeholder="OMI" value="${esc(c.omiBrands.join(', '))}"></label>
-      <label class="f">ตรวจก่อน · รหัสแบรนด์ (ELF และแบรนด์อื่น)<small>ใส่แบรนด์อื่นได้ถ้าบังคับต้องตรวจก่อน เช่น ELF, ABC (คั่นด้วย ,) · ได้รับแจกก่อนรายการทั่วไป และห้ามค้าง</small><input type="text" id="c_elfBrands" placeholder="ELF" value="${esc(c.elfBrands.join(', '))}"></label>
     </div></div>
     <div class="cfgsec"><h3>กลุ่ม Type ของ Dimension / Function</h3><div class="fields">
       <label class="f">กลุ่ม 1 · Type อื่นทั้งหมด<small>Type ที่ไม่ใช่กลุ่ม 2 / 3 (ไม่ต้องกรอก)</small><input type="text" value="(ทุก Type ที่เหลือ)" disabled></label>
@@ -1308,7 +1311,7 @@ function vPeople() {
     </tbody></table></div>
     <div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="เพิ่มชื่อผู้ตรวจ" aria-label="ชื่อผู้ตรวจใหม่"><button class="btn" data-act="addPerson">เพิ่ม</button></div>
   </details>
-  <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง OMI และ SSL (กดชื่อเพื่อดูว่าเคยได้วันไหนบ้าง)</summary>
+  <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง OMI และ SSL</summary>
     <div class="row" style="margin:6px 0 12px"><span class="muted small">เลือกผู้รับ เร่ง / OMI / SSL เองที่ตาราง "ผู้ตรวจรอบนี้" · สถิติเก็บเมื่อกด "บันทึกรอบนี้" (SSL นับเป็นรอบ)</span><span class="sp"></span>
       ${S.log.length ? `<button class="btn sm danger" data-act="clearLog">ล้างสถิติ</button>` : ''}</div>
     <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th>${L.sess.map(k => `<th>${esc(Core.dmy(k.split('|')[0]).slice(0, 5))} ${k.endsWith('0') ? 'เช้า' : 'บ่าย'}</th>`).join('')}<th>รวมเร่ง</th><th>รวม OMI</th><th>รวม SSL<br><span class="muted small">(รอบ)</span></th><th>SSL ล่าสุด</th></tr></thead><tbody>
@@ -1331,7 +1334,14 @@ const RES = {
 const resCounts = () => Object.fromEntries(Object.entries(RES).map(([k, f]) => [k, S.result.items.filter(f).length]));
 function resTag(x) { return ({ assigned: '<span class="tag ok">แจกแล้ว</span>', approver: '<span class="tag new">ผู้ปล่อยรับเอง</span>', ssl: '<span class="tag warn">SSL ยกไป</span>', carry: '<span class="tag warn">ค้าง</span>', held: '<span class="tag">รอรอบ</span>' })[x.status] || ''; }
 const rmkInp = (x, i) => `<input type="text" data-e="${i}" data-f="remark" value="${esc(x.remark || '')}" style="width:150px" aria-label="Remark ${esc(x.batch)}">`;
+function personTable(list) {
+  const ix = x => S.result.items.indexOf(x), L = list.slice().sort((a, b) => crCmp(a, b));
+  const head = `<tr>${rsCols.map(c => `<th class="${fzCls(c).trim()}"${fzSty(c)}>${esc(c.h)}</th>`).join('')}</tr>`;
+  return `<div class="tw" style="max-height:none;overflow-x:auto"><table><thead>${head}</thead><tbody>${L.map(x => `<tr>${gridRow(rsCols, x, ix(x))}</tr>`).join('')}</tbody></table></div>`;
+}
 function personItems(list, role) {
+  if (role !== 'nd') return personTable(list);
+
   if (!list.length) return '';
   const R = S.result.items, nd = role === 'nd';
   const head = ['สถานะ', 'Batch', 'PK Code', 'Old code', 'Name', 'Type', 'Qty', 'Vendor', 'MRP', 'Phase A/D/F', 'แท็ก', 'Appearance', 'Dimension', 'Function', 'Remark'];
@@ -1348,20 +1358,21 @@ function resToolbar() {
   const R = S.result, n = resCounts(), c = S.fRes || 'all';
   const has = Core.perPerson(R.items), names = S.roster.map(p => p.name).filter(x => has[x]);
   Object.keys(has).forEach(x => { if (!names.includes(x)) names.push(x); });
+  names.splice(0, names.length, ...rankNames(names, has));
   const who = names.includes(S.resPerson) ? S.resPerson : names[0];
   return `<div class="toolbar">
     <div class="stats">${stat('all', 'ทั้งหมดในรอบ', R.items.length, c)}${stat('inNow', 'ตรวจรอบนี้', n.inNow, c, 'ok')}${stat('assigned', '↳ แจกให้ผู้ตรวจ', n.assigned, c, 'ok')}${stat('approver', '↳ ผู้ปล่อยรับเอง (Phase 5)', n.approver, c)}${stat('out', 'ไม่ตรวจรอบนี้', n.out, c, 'warn')}${stat('ssl', '↳ SSL ยกไปรอบถัดไป', n.ssl, c, 'warn')}${stat('carry', '↳ ค้าง (โควตาเต็ม)', n.carry, c, 'warn')}${stat('held', '↳ รอรอบ', n.held, c)}${stat('dfmiss', 'Dim/Func ว่าง', n.dfmiss, c, 'bad')}</div>
   </div>
   <div class="toolbar">
-    <div class="seg"><button data-rmode="person" aria-pressed="${S.resMode === 'person'}">รายคน</button><button data-rmode="table" aria-pressed="${S.resMode === 'table'}">ตารางรวม / แก้ไข</button></div>
+    <div class="seg"><button data-rmode="person" aria-pressed="${S.resMode === 'person'}">รายคน</button><button data-rmode="table" aria-pressed="${S.resMode === 'table'}">ตารางรวม</button></div>
     <span class="sp"></span>
     ${S.resMode === 'table' || S.fRes ? fzSelect('fzTo', FZOPT, 'pk') : ''}
-    <label class="small muted">เลือกคน <select id="dlWho">${names.map(x => `<option ${x === who ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <label class="small muted">เลือกผู้ตรวจ <select id="dlWho">${names.map(x => `<option ${x === who ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
     <button class="btn primary" data-act="dlOne">ใบเป้าหมายรายคน (.xlsx)</button>
-    <button class="btn" data-act="dlAll">ใบเป้าหมายทุกคน (.xlsx ไฟล์เดียว แยกแท็บรายคน)</button>
+    <button class="btn" data-act="dlAll">ใบเป้าหมายทุกคน (.xlsx)</button>
     <button class="btn" data-act="dlTotal">ข้อมูลสำหรับลงไฟล์รายการตรวจสอบประจำวัน (.xlsx)</button>
+    ${S.confirm ? `<button class="btn savebtn" data-act="commit">✔ ยืนยันบันทึกรอบนี้</button><button class="btn" data-act="cancelCommit">ยกเลิก</button>` : `<button class="btn savebtn" data-act="askCommit">💾 บันทึกรอบนี้</button>`}
     <button class="btn danger" data-act="clearResult">ล้างผลการแจก</button>
-    ${S.confirm ? `<button class="btn primary" data-act="commit">ยืนยันบันทึกรอบนี้</button><button class="btn" data-act="cancelCommit">ยกเลิก</button>` : `<button class="btn" data-act="askCommit">บันทึกรอบนี้</button>`}
   </div>
   ${S.confirm ? `<div class="note">บันทึกรอบ ${esc(sessLabel())} ลงรายการประจำวันแล้ว · ค้างและ SSL ยกไปรอบหน้า · คิวเร่ง/OMI ต่อจาก <b>${esc(R.lastQueue || '-')}</b> · คิว SSL ต่อจาก <b>${esc(R.lastSsl || '-')}</b></div>` : ''}`;
 }
@@ -1371,10 +1382,12 @@ function vResult() {
   return `${R.warnings.length ? `<div class="note bad">ต้องดูก่อนใช้งาน<ul>${R.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
   <div id="resTb">${resToolbar()}</div><div id="resBody">${S.resMode === 'person' && !S.fRes ? resPerson() : resTable()}</div>`;
 }
+const rankNames = (names, by) => names.map((n, i) => [n, i]).sort(([a, i], [b, j]) => { const A = by[a], B = by[b], c = x => x.app.filter(y => y.status === 'assigned').length; return (c(B) - c(A)) || (B.dim.length - A.dim.length) || (B.fun.length - A.fun.length) || (i - j); }).map(x => x[0]);
 function resKeys() {
   const R = S.result, by = Core.perPerson(R.items);
   const names = S.roster.map(p => p.name).filter(n => by[n]);
   Object.keys(by).forEach(n => { if (!names.includes(n)) names.push(n); });
+  names.splice(0, names.length, ...rankNames(names, by));
   if (R.items.some(x => ['carry', 'ssl', 'held'].includes(x.status))) names.push('_nd');
   return names;
 }
@@ -1382,6 +1395,7 @@ function resPerson() {
   const R = S.result, by = Core.perPerson(R.items);
   const names = S.roster.map(p => p.name).filter(n => by[n]);
   Object.keys(by).forEach(n => { if (!names.includes(n)) names.push(n); });
+  names.splice(0, names.length, ...rankNames(names, by));
   const notDone = R.items.filter(x => ['carry', 'ssl', 'held'].includes(x.status));
   if (!names.includes(S.resPerson) && S.resPerson !== '_nd') S.resPerson = names[0] || '_nd';
   const capOf = n => { const p = S.roster.find(x => x.name === n); return (p && p.cap) || S.cfg.appCap; };
@@ -1665,7 +1679,7 @@ function dyTools() {
     <label class="f">Function<input type="text" id="dyA_fun" list="dlNames" style="width:110px"></label>
     <button class="btn primary" data-act="dyAddSave">บันทึก</button><button class="btn" data-act="dyAdd">ปิด</button></div>
     <p class="muted small" style="margin:8px 0 0">ถ้า Batch ซ้ำกับที่มีอยู่ ระบบจะอัปเดตรายการเดิม (ช่องที่เว้นว่างจะคงค่าเดิม)</p></div>` : '';
-  return `${dlNames()}${typeDl()}<div class="toolbar" style="margin:8px 0 12px">
+  return `${dlNames()}${typeDl()}<div class="toolbar stickbar" style="margin:8px 0 12px">
     <button class="btn sm" data-act="dyAdd" aria-pressed="${!!S.dyAdd}">+ เพิ่มรายการ</button>
     <button class="btn sm" data-act="dySelAll">เลือกทั้งหมดที่กรอง (${dyList().length})</button>${S.dySel.size ? `<button class="btn sm" data-act="dySelNone">ยกเลิกที่เลือก (${S.dySel.size})</button><button class="btn sm primary" data-act="dyReturn">คืนเป้าไปแจกใหม่ (${S.dySel.size})</button><button class="btn danger sm" data-act="dyDelSel">ลบที่เลือก (${S.dySel.size})</button>` : ''}
     <label class="btn sm" for="fDaily">นำเข้าไฟล์รายการประจำวัน (.xlsx / .csv)</label><input type="file" id="fDaily" accept=".xlsx,.xls,.csv" hidden>
@@ -1674,12 +1688,16 @@ function dyTools() {
     <span class="sp"></span>${fzSelect('fzDy', FZDYOPT, 'batch')}${clr}</div>${add}`;
 }
 async function dyExport(rows, label) {
-  if (!window.XLSX) { toast('ยังโหลดตัวสร้างไฟล์ Excel ไม่ได้'); return; }
+  if (!window.ExcelJS) { toast('ยังโหลดตัวสร้างไฟล์ Excel ไม่ได้'); return; }
   if (!rows.length) { toast('ไม่มีรายการให้ export'); return; }
-  const aoa = [DY_FIELDS.map(f => f[1]), ...rows.map(r => DY_FIELDS.map(([k]) => (k === 'date' ? Core.dmy(r.date) : k === 'isNew' ? (r.isNew ? 'Y' : '') : (r[k] ?? ''))))];
-  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = DY_FIELDS.map(([k]) => ({ wch: k === 'name' ? 40 : k === 'remark' ? 24 : 14 }));
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'รายการประจำวัน');
-  await saveFile(`รายการตรวจสอบประจำวัน_${label}.xlsx`, XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Total');   // คอลัมน์เดียวกับ "ข้อมูลสำหรับลงไฟล์รายการตรวจสอบประจำวัน"
+  const heads = ['Build', 'Batch', 'Created date', 'Phased Appearance', 'Phased Dimension', 'Phased Function', 'PK code', 'Old code', 'Name', 'PO', 'QTY', 'Pack Size', 'Vendor Name', 'Vendor NO', 'Halal*', 'Cntry/Reg of Origin', 'New**', 'เร่ง***', 'Long-Term Char', 'Appearance ผู้ตรวจ', 'Dimension ผู้ตรวจ', 'Function ผู้ตรวจ', 'Approved ผู้ปล่อย', 'Remark', 'MRP', 'วันที่ตรวจสอบ', 'เช้า/บ่าย'];
+  ws.addRow(heads); ws.getRow(1).font = { bold: true };
+  const dt = v => (v ? isoD(v) : '');
+  rows.forEach(r => ws.addRow([r.build || '', r.batch, dt(r.created), r.pa || '', r.pd || '', r.pf || '', r.pk, r.old || '', r.name, r.po || '', r.qty || '', r.pack || '', r.vname || '', r.vno || '', r.halal || '', r.country || '', r.isNew ? 'New' : '-', r.urgent || '', r.lt || '', r.app || '', r.dim || '', r.fun || '', r.approver || '', r.remark || '', r.mrp || '', dt(r.date), r.half || '']));
+  [3, 26].forEach(c => { ws.getColumn(c).numFmt = 'dd/mm/yyyy'; ws.getColumn(c).alignment = { horizontal: 'right' }; });
+  heads.forEach((h, i) => { ws.getColumn(i + 1).width = [8, 13, 12, 10, 10, 10, 14, 12, 38, 12, 9, 22, 26, 10, 8, 8, 7, 8, 8, 12, 12, 12, 12, 18, 7, 12, 8][i]; });
+  await saveFile(`รายการตรวจสอบประจำวัน_${label}.xlsx`, await wb.xlsx.writeBuffer());
 }
 const hkNorm = c => String(c ?? '').toLowerCase().replace(/[^a-z0-9\u0e00-\u0e7f]/g, '');
 const HRULES = [[/^วันที่ตรวจสอบ|^วันที่$|^date$/, 'date'], [/^เช้า|^รอบ|^half/, 'half'], [/^build/, 'build'], [/^batch/, 'batch'], [/^created|วันรับเข้า/, 'created'],
@@ -1819,7 +1837,7 @@ function vMaster() {
       <div class="row" style="margin-top:6px"><input type="text" id="gUrl" placeholder="URL เว็บแอป Apps Script" value="${esc(S.cfg.gasUrl || '')}" style="flex:2;min-width:240px"><input type="text" id="gTok" placeholder="TOKEN" value="${esc(S.cfg.gasToken || '')}" style="flex:1;min-width:160px"><button class="btn primary" data-act="gasConnect">เชื่อมต่อ</button>${gasOn() ? '<button class="btn" data-act="gasPull">ดึงล่าสุด</button><button class="btn" data-act="gasPush" title="ใช้ข้อมูลของเครื่องนี้เป็นหลัก เขียนทับชีต">ส่งขึ้นชีต</button>' : ''}</div>
       <div class="row" style="margin-top:12px"><b>ไฟล์ส่งต่องาน</b> <span class="muted small">ทางเลือกเมื่อไม่ใช้ Google Sheet</span><span class="sp"></span><button class="btn" data-act="dlHandoff">ดาวน์โหลด (.zip)</button>
       <label class="btn" for="m_handoff" style="cursor:pointer">โหลดไฟล์…</label><input type="file" id="m_handoff" data-m="handoff" accept=".zip,.json" hidden></div></div></details>
-  <div class="row" style="margin-top:10px"><button class="btn sm" data-act="dlMaster">Export Master (.xlsx)</button><span class="sp"></span><button class="btn primary" data-go="import">ถัดไป: นำเข้าไฟล์ Export →</button></div>
+  <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn primary" data-go="import">ถัดไป: นำเข้าไฟล์ Export →</button></div>
   <details class="fold" style="margin-top:14px" ${S.fmOpen ? 'open' : ''}><summary>MRP → ผู้ปล่อย (${Object.keys(m.mrp).length})</summary><div class="foldb">
   <div class="row" style="margin-bottom:6px"><span class="sp"></span><button class="btn sm danger" data-act="mclr" data-k="mrp">${S.clrArm === 'mrp' ? 'กดอีกครั้งเพื่อยืนยันล้าง' : 'ล้างรายการนี้'}</button></div>
   <div class="tw free" style="max-width:440px"><table><thead><tr><th>MRP</th><th>ผู้ปล่อย</th><th></th></tr></thead><tbody>
@@ -1827,7 +1845,7 @@ function vMaster() {
   <tr><td><input type="text" id="newMrp" placeholder="MRP ใหม่" style="width:84px"></td><td colspan="2"><div class="row"><input type="text" id="newMrpName" placeholder="ชื่อ" style="width:110px"><button class="btn sm" data-act="addMrp">เพิ่ม</button></div></td></tr>
   </tbody></table></div>
   </div></details>
-  <details class="fold" style="margin-top:14px"><summary>ล้างข้อมูล</summary><div class="foldb">
+  <details class="fold" style="margin-top:14px"><summary>สำรอง / ล้างข้อมูล</summary><div class="foldb"><div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="dlMaster">Export Master (.xlsx)</button><span class="muted small">สำรองข้อมูลหลัก (Phase / Old code / Halal / MRP / Type PK)</span></div>
   <div class="row" style="margin-top:24px"><button class="btn danger" data-act="mclr" data-k="all">${S.clrArm === 'all' ? 'กดอีกครั้งเพื่อยืนยันล้างทั้งหมด' : 'ล้างข้อมูลหลักทั้งหมด (แล้วอัปโหลดใหม่)'}</button><button class="btn danger" data-act="resetHistory">ล้างประวัติ Batch และรายการค้างทั้งหมด</button></div>
   </div></details>`;
 }
@@ -2030,7 +2048,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab],[data-go],[data-act],[data-sp],[data-rm],[data-stat],[data-itab],[data-rmode],[data-pp],[data-clrf],#themeBtn'); if (!t) return;
   if (t.id === 'themeBtn') { S.theme = { auto: 'light', light: 'dark', dark: 'auto' }[S.theme]; applyTheme(); return; }
   const d = t.dataset;
-  if (d.clrf) { COLF[d.clrf] = {}; if (d.clrf === 'ck') S.fCheck = ''; if (d.clrf === 'rs') S.fRes = ''; render(); return; }
+  if (d.clrf) { COLF[d.clrf] = {}; if (d.clrf === 'ck') { S.fCheck = ''; S.qf = {}; } if (d.clrf === 'rs') S.fRes = ''; render(); return; }
   if (d.sp !== undefined) { S.statPerson = d.sp; S.openStats = true; render(); return; }
   if (d.tab || d.go) { S.tab = d.tab || d.go; render(); window.scrollTo(0, 0); return; }
   if (d.itab) { S.impTab = d.itab; render(); return; }
