@@ -1221,6 +1221,7 @@ const roundKey = e => `${e.d}|${e.h === 'บ่าย' ? 1 : 0}`;
 function sslLastMap(kind) { const m = {}; (S.log || []).forEach(e => { if (e.k !== (kind || 'SSL')) return; const k = e.d + (e.h === 'บ่าย' ? '1' : '0'); if (!m[e.n] || k > m[e.n]) m[e.n] = k; }); return m; }
 const sslLastTxt = (n, kind) => { const k = sslLastMap(kind)[n]; return k ? `${Core.dmy(k.slice(0, 10))} ${k.endsWith('1') ? 'บ่าย' : 'เช้า'}` : ''; };
 const sslRounds = n => new Set((S.log || []).filter(e => e.k === 'SSL' && e.n === n).map(roundKey)).size;
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function logStats() {
   const keyOf = e => `${e.d}|${e.h}`;
   const sess = [...new Set(S.log.map(keyOf))].sort((a, b) => (a < b ? 1 : -1)).slice(0, 8);
@@ -1311,11 +1312,11 @@ function vPeople() {
     </tbody></table></div>
     <div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="เพิ่มชื่อผู้ตรวจ" aria-label="ชื่อผู้ตรวจใหม่"><button class="btn" data-act="addPerson">เพิ่ม</button></div>
   </details>
-  <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง OMI และ SSL</summary>
+  <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง, OMI และ SSL</summary>
     <div class="row" style="margin:6px 0 12px"><span class="muted small">เลือกผู้รับ เร่ง / OMI / SSL เองที่ตาราง "ผู้ตรวจรอบนี้" · สถิติเก็บเมื่อกด "บันทึกรอบนี้" (SSL นับเป็นรอบ)</span><span class="sp"></span>
       ${S.log.length ? `<button class="btn sm danger" data-act="clearLog">ล้างสถิติ</button>` : ''}</div>
-    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th>${L.sess.map(k => `<th>${esc(Core.dmy(k.split('|')[0]).slice(0, 5))} ${k.endsWith('0') ? 'เช้า' : 'บ่าย'}</th>`).join('')}<th>รวมเร่ง</th><th>รวม OMI</th><th>รวม SSL<br><span class="muted small">(รอบ)</span></th><th>SSL ล่าสุด</th></tr></thead><tbody>
-    ${L.names.map(n => { const t = L.tot(n); return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td>${L.sess.map(k => `<td>${L.cell(n, k)}</td>`).join('')}<td class="mono">${t.u}</td><td class="mono">${t.o}</td><td class="mono">${t.s}</td><td class="small">${esc(sslLastTxt(n)) || '<span class="muted">-</span>'}</td></tr>`; }).join('')}
+    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th><th>รวมเร่ง</th><th>เร่งวันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th>รวม OMI</th><th>OMI วันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th>รวม SSL<br><span class="muted small">(รอบ)</span></th><th>SSL ล่าสุด</th></tr></thead><tbody>
+    ${L.names.map(n => { const t = L.tot(n), td = k => S.log.filter(e => e.n === n && e.k === k && e.d === todayIso()).length; return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td><td class="mono">${t.u}</td><td class="mono">${td('เร่ง')}</td><td class="mono">${t.o}</td><td class="mono">${td('OMI')}</td><td class="mono">${t.s}</td><td class="small">${esc(sslLastTxt(n)) || '<span class="muted">-</span>'}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${S.log.length ? '' : '<p class="muted small" style="margin:8px 0 0">ยังไม่มีสถิติ จะเริ่มนับเมื่อบันทึกรอบแรก</p>'}
     ${spDetail()}
