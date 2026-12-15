@@ -453,12 +453,13 @@ const Core = (() => {
 
     const cands = [];
     for (const it of pool) {
-      const allFive = it.recheck301 || !it.isNew && it.pA.n === 5 && it.pD.n === 5 && it.pF.n === 5;
+      const allFive = it.recheck301 || it.noInsp || !it.isNew && it.pA.n === 5 && it.pD.n === 5 && it.pF.n === 5;
       if (allFive) {
         it.status = 'approver';
         it.app = it.approver || '';
         it.dim = '-'; it.fun = '-';
-        if (!it.approver) warnings.push(`Batch ${it.batch}: ${it.recheck301 ? 'ตรวจซ้ำ (Movement 301)' : 'Phase 5 ทั้ง 3 part'} แต่ไม่มีชื่อ approved (MRP ${it.mrp || 'ว่าง'})`);
+        if (it.noInsp) it.flags.push('ไม่ต้องตรวจ');
+        if (!it.approver) warnings.push(`Batch ${it.batch}: ${it.recheck301 ? 'ตรวจซ้ำ (Movement 301)' : it.noInsp ? 'ไม่ต้องตรวจ (เลือกเอง)' : 'Phase 5 ทั้ง 3 part'} แต่ไม่มีชื่อ approved (MRP ${it.mrp || 'ว่าง'})`);
         continue;
       }
       if (it.ssl && !it.sslDone && it.sslNow !== 'now') {
@@ -1166,6 +1167,7 @@ function vImport() {
 /* ---------------- 2 ตรวจข้อมูล ---------------- */
 const CK = { noType: x => !x.type, noMrp: x => !x.mrp, noAp: x => x.mrp && !x.approver, noPh: x => !((S.master.pk[x.pk] || [])[5]), isNew: x => x.isNew, urgent: x => !!x.urgent, ssl: x => x.ssl, mrpDiff: x => { const m = (S.master.pk[x.pk] || [])[5], n = x.mrpManual || x.mrpExport; return !!(m && n && m !== n); }, vAuto: x => !!(x.vAuto && Object.values(x.vAuto).some(Boolean)),
   p5: x => p5(x),
+  noInsp: x => !!x.noInsp,
   p5a: x => !x.isNew && x.pA.n === 5,
   vendorX: x => !String(x.vname || '').trim() || !String(x.vno || '').trim() || !!(x.vAuto && Object.values(x.vAuto).some(Boolean)),
   mrpX: x => !x.mrp || CK.mrpDiff(x) || CK.noPh(x),
@@ -1199,6 +1201,7 @@ const ckCols = layoutFz([{ k: 'ksel', h: '', v: () => '', nf: true, fz: true, fw
   mk('halal', { r: (x, i) => `<td id="hl${i}">${esc(x.halal)}</td>` }),
   mk('tag', { r: (x, i) => `<td id="fl${i}">${flagsOf(x)}</td>` }),
   { k: 'resv', h: 'จองผู้ตรวจ (Appearance)', v: x => x.forceApp || '', r: (x, i) => `<td><select data-i="${i}" data-f="forceApp" aria-label="จองผู้ตรวจ ${esc(x.batch)}"><option value="">-</option>${S.roster.filter(p => p.app).map(p => `<option ${x.forceApp === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>` },
+  { k: 'noinsp', h: 'ตรวจ / ไม่ตรวจ', v: x => (x.noInsp ? 'ไม่ตรวจ' : 'ตรวจ'), r: (x, i) => `<td class="${x.noInsp && !x.approver ? 'miss' : ''}"><select data-i="${i}" data-f="noInsp" aria-label="ตรวจ / ไม่ตรวจ ${esc(x.batch)}"><option value="" ${x.noInsp ? '' : 'selected'}>ตรวจ</option><option value="1" ${x.noInsp ? 'selected' : ''}>ไม่ตรวจ</option></select>${x.noInsp ? `<div class="small muted">Appearance = ${esc(x.approver) || 'ไม่พบผู้ปล่อย'}</div>` : ''}</td>` },
   { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslDone || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">แจ้ง WH แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
   mk('urgent', { r: (x, i) => inp(i, 'urgent', x.urgent, 76) }), mk('remark', { r: (x, i) => inp(i, 'remark', x.remark, 170) })], true);
 function ckBody() {
@@ -2292,7 +2295,7 @@ document.addEventListener('change', e => {
     else if (f === 'forceApp') { it.forceApp = v; it.forceMode = v ? 'resv' : ''; it.forceTarget = ''; }
     else { it[f] = v; if (['vname', 'vno', 'country'].includes(f)) (it.vAuto = it.vAuto || {})[f] = false; }
     Core.enrich(it, S.master); S.result = null;
-    if (['newManual', 'mrpManual', 'vname', 'vno', 'country'].includes(f)) { $('#ckBody').innerHTML = ckBody(); updCounts(); } else updRow(+d.i);
+    if (['newManual', 'mrpManual', 'vname', 'vno', 'country', 'noInsp'].includes(f)) { $('#ckBody').innerHTML = ckBody(); updCounts(); } else updRow(+d.i);
     save(); return;
   }
   if (d.r !== undefined) {
