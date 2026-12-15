@@ -947,13 +947,15 @@ async function importMaster(kind, file) {
       for (const r of aoa.slice(hi + 1)) { const no = clean(r[cNo]); if (!no) continue; m.vendors[no] = { vname: cName >= 0 ? clean(r[cName]) : '', country: cCo >= 0 ? clean(r[cCo]) : '' }; n++; }
       msg = `Vendor ${n} ราย`;
     } else if (kind === 'halal') {
-      const aoa = aoaOf(wb, wb.SheetNames.includes('Data') ? 'Data' : wb.SheetNames[0]); let n = 0;
+      const aoa = aoaOf(wb, wb.SheetNames.includes('Data') ? 'Data' : wb.SheetNames[0]); let n = 0, nO = 0;
       for (const r of aoa.slice(1)) {
         const pk = clean(r[0]); if (!pk) continue;
         const cur = m.pk[pk] || blank(); const h = clean(r[6]);
-        cur[4] = (h && h !== '0') ? h.split('.')[0] : ''; m.pk[pk] = cur; n++;
+        cur[4] = (h && h !== '0') ? h.split('.')[0] : '';
+        const o = clean(r[1]); if (o && o !== '0' && !cur[3]) { cur[3] = o; nO++; }   // Old code จากคอลัมน์ B (เติมเฉพาะที่ยังว่าง ไม่ทับค่าจากไฟล์ Phase)
+        m.pk[pk] = cur; n++;
       }
-      msg = `Halal ${n} รหัส`;
+      msg = `Halal ${n} รหัส · เติม Old code ${nO} รหัส`;
     }
     if (kind === 'master') {
       m.phImp = Date.now();   // ไฟล์ Phase ที่เพิ่งอัปโหลดใหม่กว่าค่าที่เรียนรู้ไว้ก่อนหน้า
@@ -1296,7 +1298,7 @@ function vPeople() {
       <button class="btn sm" data-act="allPresent">ทุกคนมา</button><button class="btn sm" data-act="nonePresent">ล้างทั้งหมด</button></div>
     <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>(Primary)</th><th>Function<br>(Secondary)</th><th>รับ เร่ง<br>รอบนี้</th><th>เร่งล่าสุด</th><th>รับ OMI<br>รอบนี้</th><th>OMI ล่าสุด</th><th>รับ SSL<br>รอบนี้</th><th>SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
     ${r.map((p, i) => `<tr>
-      <td><b>${esc(p.name)}</b></td>
+      <td style="white-space:nowrap"><button class="btn sm" data-act="pmv" data-i="${i}" data-v="-1" ${i ? '' : 'disabled'} aria-label="เลื่อนขึ้น" title="เลื่อนขึ้น">▲</button><button class="btn sm" data-act="pmv" data-i="${i}" data-v="1" ${i < r.length - 1 ? '' : 'disabled'} aria-label="เลื่อนลง" title="เลื่อนลง">▼</button> <b>${esc(p.name)}</b></td>
       <td><input type="checkbox" data-r="${i}" data-k="present" ${p.present ? 'checked' : ''} aria-label="${esc(p.name)} มา"></td>
       <td><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" data-r="${i}" data-k="app" ${p.app ? 'checked' : ''} aria-label="${esc(p.name)} ตรวจ Appearance"><input type="number" min="1" max="30" data-r="${i}" data-k="cap" value="${p.cap || ''}" placeholder="${c.appCap}" ${p.app ? '' : 'disabled'} style="width:64px" aria-label="โควตา Appearance ${esc(p.name)}"></div></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.dim" ${p.df.dim ? 'checked' : ''} aria-label="${esc(p.name)} Dimension"></td>
@@ -1830,7 +1832,7 @@ function vMaster() {
   <div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
     ${slot('history', 'รายการตรวจสอบประจำวัน', 'บันทึกรายการ + เรียนรู้ Phase / MRP / Halal')}
     ${slot('master', 'ไฟล์ Master (Phase / Old code)', 'Phase / Old code / MRP')}
-    ${slot('halal', 'ไฟล์ Halal', 'PK code (A) · Halal (G)')}
+    ${slot('halal', 'ไฟล์ Halal', 'PK code (A) · Old code (B) · Halal (G)')}
     ${slot('vendor', 'ไฟล์ Vendor', 'Vendor No. / Name / Country')}
   </div>
   <details class="fold" style="margin-top:14px" ${S.fmTeam ? 'open' : ''}><summary>ใช้ร่วมกันในทีม</summary>
@@ -2091,6 +2093,7 @@ document.addEventListener('click', e => {
     toast(`ยืนยัน Phase 5 ทั้ง 3 part แล้ว ${L.length} รายการ${ssl ? ` · SSL ${ssl} รายการ ตรวจรอบนี้อัตโนมัติ` : ''}`, 6000);
   }
   else if (a === 'vOkAll') { S.pool.forEach(x => { x.vAuto = {}; }); render(); }
+  else if (a === 'pmv') { const i = +d.i, j = i + +d.v; if (j < 0 || j >= S.roster.length) return; [S.roster[i], S.roster[j]] = [S.roster[j], S.roster[i]]; S.result = null; save(); render(); }
   else if (a === 'sslSel') { const L = S.pool.filter(x => S.ckSel.has(x._id) && x.ssl && !p5(x)); if (!L.length) { toast('ในที่เลือกไม่มีรายการ SSL'); return; } L.forEach(x => { x.sslNow = d.v; }); S.ckSel.clear(); S.result = null; render(); toast(`SSL ${L.length} รายการ: ${d.v ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป'}`); }
   else if (a === 'sslAll') { S.pool.filter(x => x.ssl && !p5(x)).forEach(x => { x.sslNow = d.v; }); S.result = null; render(); }
   else if (a === 'dlTotal') dlTotal();
