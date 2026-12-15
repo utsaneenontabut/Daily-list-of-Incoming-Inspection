@@ -1202,7 +1202,7 @@ const ckCols = layoutFz([{ k: 'ksel', h: '', v: () => '', nf: true, fz: true, fw
   mk('tag', { r: (x, i) => `<td id="fl${i}">${flagsOf(x)}</td>` }),
   { k: 'resv', h: 'จองผู้ตรวจ (Appearance)', v: x => x.forceApp || '', r: (x, i) => `<td><select data-i="${i}" data-f="forceApp" aria-label="จองผู้ตรวจ ${esc(x.batch)}"><option value="">-</option>${S.roster.filter(p => p.app).map(p => `<option ${x.forceApp === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>` },
   { k: 'noinsp', h: 'ตรวจ / ไม่ตรวจ', v: x => (x.noInsp ? 'ไม่ตรวจ' : 'ตรวจ'), r: (x, i) => `<td class="${x.noInsp && !x.approver ? 'miss' : ''}"><select data-i="${i}" data-f="noInsp" aria-label="ตรวจ / ไม่ตรวจ ${esc(x.batch)}"><option value="" ${x.noInsp ? '' : 'selected'}>ตรวจ</option><option value="1" ${x.noInsp ? 'selected' : ''}>ไม่ตรวจ</option></select>${x.noInsp ? `<div class="small muted">Appearance = ${esc(x.approver) || 'ไม่พบผู้ปล่อย'}</div>` : ''}</td>` },
-  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslDone || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">แจ้ง WH แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
+  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslDone || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">วางเป้า SSL แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
   mk('urgent', { r: (x, i) => inp(i, 'urgent', x.urgent, 76) }), mk('remark', { r: (x, i) => inp(i, 'remark', x.remark, 170) })], true);
 function ckBody() {
   const f = CK[S.fCheck], spec = filterSpec('ck', ckCols, S.pool);
@@ -1892,8 +1892,8 @@ function dyBack() {
   return `<details class="panel" data-fold="dyback" ${S.fold && S.fold.dyback === true ? 'open' : ''}><summary>ไฟล์รายการตรวจสอบย้อนหลัง</summary>
     <div class="row" style="gap:10px;align-items:end;margin:6px 0"><label class="f">วันที่<input type="date" id="bkDate" value="${esc(last.d || S.date)}"></label>
     <label class="f">รอบ<select id="bkHalf"><option ${last.h === 'บ่าย' ? '' : 'selected'}>เช้า</option><option ${last.h === 'บ่าย' ? 'selected' : ''}>บ่าย</option></select></label>
-    <button class="btn" data-act="bkTotal">ข้อมูลสำหรับลงไฟล์รายการตรวจสอบ (.xlsx)</button><button class="btn" data-act="bkAll">ใบเป้าหมายทุกคน (.xlsx)</button><button class="btn" data-act="bkMrp">PK ไม่มี MRP / Phase ที่เปลี่ยน (.xlsx)</button></div>
-    <span class="muted small">ข้อมูลมาจากรายการตรวจสอบประจำวันของรอบที่เลือก (รวมที่แก้ไขภายหลัง) · รายการ MRP/Phase เก็บไว้ตอนกดบันทึกรอบ</span></details>`;
+    <button class="btn" data-act="bkTotal">ข้อมูลสำหรับลงไฟล์รายการตรวจสอบ (.xlsx)</button><button class="btn" data-act="bkAll">ใบเป้าหมายทุกคน (.xlsx)</button><button class="btn" data-act="bkMrp">PK ไม่มี MRP / Phase ที่เปลี่ยน (.xlsx)</button><button class="btn" data-act="bkSsl" title="รายการ SSL ที่ยกไปรอบอื่นและยังไม่ได้ตรวจ (ไม่ขึ้นกับวันที่/รอบที่เลือก)">SSL ที่ยกไปยังไม่ได้ตรวจ (.xlsx)</button></div>
+    <span class="muted small">ข้อมูลมาจากรายการตรวจสอบประจำวันของรอบที่เลือก (รวมที่แก้ไขภายหลัง) · รายการ MRP/Phase เก็บไว้ตอนกดบันทึกรอบ · ปุ่ม "SSL ที่ยกไปยังไม่ได้ตรวจ" ดึงจากรายการค้างปัจจุบันทั้งหมด (ไม่ขึ้นกับวันที่/รอบที่เลือก) ใช้ลงไฟล์รายการตรวจสอบกรณีลืมโหลดตอนบันทึกรอบ</span></details>`;
 }
 function bkRows() { const d = $('#bkDate').value, h = $('#bkHalf').value; return { d, h, rows: S.daily.filter(r => r.date === d && r.half === h) }; }
 const histItem = r => ({ status: 'assigned', batch: r.batch, created: r.created, pA: { raw: r.pa || '' }, pD: { raw: r.pd || '' }, pF: { raw: r.pf || '' }, pk: r.pk, oldCode: r.old || '', name: r.name, po: r.po || '', qty: r.qty || '', pack: r.pack || '', vname: r.vname || '', vno: r.vno || '', halal: r.halal || '', country: r.country || '', newTxt: r.isNew ? 'New' : '-', urgent: r.urgent || '', lt: r.lt || '', app: r.app || '', dim: r.dim || '', fun: r.fun || '', approver: r.approver || '', remark: r.remark || '', mrp: r.mrp || '' });
@@ -2053,7 +2053,7 @@ async function noGreen(buf) {
   for (const f of Object.keys(zip.files).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))) zip.file(f, addIgn(await zip.file(f).async('string')));
   return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
 }
-/* แม่แบบใบเป้าหมาย: เปิดแบบ Normal 60% (ไม่ใช้ Page Break Preview) · คอลัมน์ G แถว 5-24 ไม่ตัดบรรทัด (ไม่ wrap text) */
+/* แม่แบบใบเป้าหมาย: เปิดแบบ Normal 60% (ไม่ใช้ Page Break Preview) · คอลัมน์ G แถว 5-24 ไม่ตัดบรรทัด (ไม่ wrap text) · คอลัมน์ J แถว 5-24 ฟอนต์ 9 */
 async function loadTpl(keepGreen) {
   const zip = await JSZip.loadAsync(TPL_B64, { base64: true });
   let sh = await zip.file('xl/worksheets/sheet1.xml').async('string'), st = await zip.file('xl/styles.xml').async('string');
@@ -2063,6 +2063,18 @@ async function loadTpl(keepGreen) {
     if (!(s in map)) { map[s] = xfs.length + add.length; add.push(xfs[+s].replace(/ wrapText="1"/, '')); }
     return `<c r="G${r}" s="${map[s]}"`;
   });
+  /* คอลัมน์ J แถว 5-24: ฟอนต์ขนาด 9 (สร้าง font/xf ใหม่ ไม่กระทบเซลล์อื่น) */
+  const fm = st.match(/<fonts count="(\d+)"([^>]*)>([\s\S]*?)<\/fonts>/), fl = fm[3].match(/<font>[\s\S]*?<\/font>|<font\/>/g), fadd = [], fmap = {}, jmap = {};
+  sh = sh.replace(/<c r="J(\d+)" s="(\d+)"/g, (m, r, s) => {
+    if (+r < 5 || +r > 24) return m;
+    if (!(s in jmap)) {
+      const fid = +xfs[+s].match(/fontId="(\d+)"/)[1];
+      if (!(fid in fmap)) { fmap[fid] = fl.length + fadd.length; fadd.push(fl[fid].replace(/<sz val="[^"]*"\/>/, '<sz val="9"/>')); }
+      jmap[s] = xfs.length + add.length; add.push(xfs[+s].replace(/fontId="\d+"/, `fontId="${fmap[fid]}"`));
+    }
+    return `<c r="J${r}" s="${jmap[s]}"`;
+  });
+  if (fadd.length) st = st.replace(fm[0], `<fonts count="${fl.length + fadd.length}"${fm[2]}>${fm[3]}${fadd.join('')}</fonts>`);
   st = st.replace(cx[0], `<cellXfs count="${xfs.length + add.length}">${xfs.join('')}${add.join('')}</cellXfs>`);
   sh = sh.replace(/<sheetView [^>]*>/, v => v.replace(' view="pageBreakPreview"', '').replace(/zoomScale="\d+"/, 'zoomScale="60"').replace(/zoomScaleNormal="\d+"/, 'zoomScaleNormal="60"'));
   zip.file('xl/worksheets/sheet1.xml', keepGreen ? sh : addIgn(sh)); zip.file('xl/styles.xml', st);
@@ -2189,6 +2201,40 @@ async function dlTotal() {
   await saveFile(`ข้อมูลสำหรับลงไฟล์รายการตรวจสอบประจำวัน_${dateTag()}.xlsx`, await noGreen(await wb.xlsx.writeBuffer()));
 }
 
+/* ---------------- ยืนยันก่อนลบ/ล้างข้อมูล ---------------- */
+function confirmMsg(a, d) {
+  switch (a) {
+    case 'clearBacklog': return `ล้างรายการค้างทั้งหมด ${S.backlog.length} รายการ?\nรายการที่ค้างจะหายไป คนต่อไปจะไม่ได้รับแจกรายการเหล่านี้ (กู้คืนไม่ได้)`;
+    case 'clearImport': return 'ล้างข้อมูลที่นำเข้า (ไฟล์ Export ที่อัปโหลดรอบนี้) ?\nรายการค้างจากรอบก่อนจะยังอยู่';
+    case 'clearResult': return 'ล้างผลการแจกที่ยังไม่ได้บันทึก?\nต้องกดแจกเป้าใหม่อีกครั้ง';
+    case 'clearLog': return 'ล้างสถิติ (เร่ง / OMI / SSL) ทั้งหมด?\nกู้คืนไม่ได้';
+    case 'resetHistory': return 'ล้างประวัติ Batch และรายการค้างทั้งหมด?\nข้อมูลที่นำเข้า ผลการแจก และสถิติจะถูกล้างด้วย (กู้คืนไม่ได้)';
+    case 'delMrp': return `ลบ MRP ${d.k} ออกจากตาราง MRP → ผู้ปล่อย?`;
+    case 'dyDel': { const r = S.daily.find(x => x.id === d.id); return `ลบ Batch ${r ? r.batch : ''} ออกจากรายการตรวจสอบประจำวัน?`; }
+    case 'dyDelSel': return `ลบ ${S.dySel.size} รายการที่เลือกออกจากรายการตรวจสอบประจำวัน?`;
+  }
+  return '';
+}
+/* SSL ที่ยกไปรอบอื่นและยังไม่ได้ตรวจ (จากรายการค้างปัจจุบัน) — คอลัมน์เดียวกับ "ข้อมูลสำหรับลงไฟล์รายการตรวจสอบ" */
+async function dlSslCarry() {
+  if (!window.ExcelJS) { toast('ยังโหลดตัวสร้างไฟล์ Excel ไม่ได้'); return; }
+  S.backlog.forEach(it => Core.enrich(it, S.master));
+  const L = S.backlog.filter(x => x.ssl && x.sslDone && x.notBefore).sort((a, b) => String(a.notBefore).localeCompare(String(b.notBefore)) || String(a.batch).localeCompare(String(b.batch)));
+  if (!L.length) { toast('ไม่มี SSL ที่ยกไปรอบอื่นและยังไม่ได้ตรวจ'); return; }
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Total');
+  const heads = ['Build', 'Batch', 'Created date', 'Phased Appearance', 'Phased Dimension', 'Phased Function', 'PK code', 'Old code', 'Name', 'PO', 'QTY', 'Pack Size', 'Vendor Name', 'Vendor NO', 'Halal*', 'Cntry/Reg of Origin', 'New**', 'เร่ง***', 'Long-Term Char', 'Appearance ผู้ตรวจ', 'Dimension ผู้ตรวจ', 'Function ผู้ตรวจ', 'Approved ผู้ปล่อย', 'Remark', 'MRP', 'วันที่ตรวจสอบ', 'เช้า/บ่าย'];
+  ws.addRow(heads); ws.getRow(1).font = { bold: true };
+  L.forEach(x => {
+    const [nd, nh] = String(x.notBefore).split('|');
+    ws.addRow(numRow([x.build || '', x.batch, isoD(x.created), x.pA ? x.pA.raw || '' : '', x.pD ? x.pD.raw || '' : '', x.pF ? x.pF.raw || '' : '', x.pk, x.oldCode || '', x.name, x.po || '', x.qty || '', x.pack || '', x.vname || '', x.vno || '',
+      x.halal || '', x.country || '', x.newTxt || '', x.urgent || '', x.lt || '', 'ค้าง', '', '', x.approver || '', x.remark || '', x.mrp || '', isoD(nd), nh === '0' ? 'เช้า' : 'บ่าย'], [8, 23]));
+  });
+  [3, 26].forEach(c => { ws.getColumn(c).numFmt = 'dd/mm/yyyy'; ws.getColumn(c).alignment = { horizontal: 'right' }; });
+  heads.forEach((h, i) => { ws.getColumn(i + 1).width = [8, 13, 12, 10, 10, 10, 14, 12, 38, 12, 9, 22, 26, 10, 8, 8, 7, 8, 8, 12, 12, 12, 12, 18, 7, 12, 8][i]; });
+  await saveFile(`SSL_ยกไปยังไม่ได้ตรวจ_${dateTag()}.xlsx`, await noGreen(await wb.xlsx.writeBuffer()));
+  toast(`โหลด SSL ที่ยกไปยังไม่ได้ตรวจ ${L.length} รายการแล้ว`);
+}
+
 /* ---------------- events ---------------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab],[data-go],[data-act],[data-sp],[data-rm],[data-stat],[data-itab],[data-rmode],[data-pp],[data-clrf],#themeBtn'); if (!t) return;
@@ -2205,8 +2251,9 @@ document.addEventListener('click', e => {
     else { S.fRes = (d.stat === 'all' || S.fRes === d.stat) ? '' : d.stat; if (S.fRes) S.resMode = 'table'; render(); }
     return;
   }
-  if (d.rm !== undefined) { S.roster.splice(+d.rm, 1); S.result = null; render(); return; }
+  if (d.rm !== undefined) { const pr = S.roster[+d.rm]; if (!confirm(`ลบ ${pr ? pr.name : 'รายชื่อนี้'} ออกจากรายชื่อผู้ตรวจ?`)) return; S.roster.splice(+d.rm, 1); S.result = null; render(); return; }
   const a = d.act;
+  { const cm = a ? confirmMsg(a, d) : ''; if (cm && !confirm(cm)) return; }
   if (a === 'run') runDist();
   else if (a && a.startsWith('dy')) dyAct(a, d);
   else if (a === 'dlOne') dlOne();
@@ -2215,6 +2262,7 @@ document.addEventListener('click', e => {
   else if (a === 'clearResult') { S.result = null; S.confirm = false; S.fRes = ''; COLF.rs = {}; render(); toast('ล้างผลการแจกแล้ว แจกใหม่ได้ที่แท็บ 2'); }
   else if (a === 'dlMissing') dlMissing();
   else if (a === 'bkTotal' || a === 'bkAll' || a === 'bkMrp') bkAct(a);
+  else if (a === 'bkSsl') dlSslCarry();
   else if (a === 'dlMaster') dlMaster();
   else if (a === 'dlHandoff') exportHandoff();
   else if (a === 'gasPush') { if (confirm('ใช้ข้อมูลของเครื่องนี้ (ผู้ตรวจ เงื่อนไข ผู้ปล่อย) เขียนทับใน Google Sheet และเครื่องอื่นจะได้ตามนี้ ยืนยัน?')) { _gasReady = true; _gasLast = ''; queueGas(); toast('กำลังส่งขึ้นชีต…'); } }
