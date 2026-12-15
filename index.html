@@ -55,6 +55,19 @@ tbody tr:hover td{background-image:linear-gradient(rgba(59,91,219,.16),rgba(59,9
 .btn.savebtn{background:#2b8a3e;border-color:#2b8a3e;color:#fff;font-weight:700;font-size:14px;padding:8px 18px;box-shadow:0 0 0 3px rgba(43,138,62,.25)}.btn.savebtn:hover{background:#237032}
 .stickbar{position:sticky;top:var(--toph,48px);z-index:9;background:var(--bg);padding:8px 0;margin:0 0 8px !important;border-bottom:1px solid var(--line)}
 .btn.dlbtn{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:600}.btn.dlbtn:hover{background:#d9480f}
+.stats.one{flex-wrap:nowrap;gap:5px;overflow-x:auto}.stats.one .stat{padding:4px 8px;gap:5px;font-size:11.5px;white-space:nowrap;flex:1 1 auto;justify-content:center}.stats.one .stat b{font-size:15px}
+.ver{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 7px;margin-right:6px}
+/* กล่องสถิติ: สีแยกชนิดชัดขึ้น */
+.stat{border-color:rgba(100,115,140,.55)}
+.stat.bad{background:var(--bad-soft);border-color:var(--bad)}.stat.bad span{color:var(--bad)}
+.stat.warn{background:var(--warn-soft);border-color:var(--warn)}.stat.warn span{color:var(--warn)}
+.stat.ok{background:var(--ok-soft);border-color:var(--ok)}
+.stat[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.stat[aria-pressed="true"] b,.stat[aria-pressed="true"] span{color:var(--accent-fg)}
+.step .no{font-weight:700;color:var(--accent)}
+.gU{background-color:rgba(240,160,40,.17)}.gO{background-color:rgba(80,130,255,.15)}.gS{background-color:rgba(50,170,100,.16)}
+th.gU{border-bottom-color:#e8890c}th.gO{border-bottom-color:#3b5bdb}th.gS{border-bottom-color:#2b8a3e}
+.upat{display:block;margin-top:3px;font-size:11px;color:var(--accent,#3b5bdb)}
 </style></head><body>
 <title>Daily list of Incoming Inspection</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -201,10 +214,10 @@ label.f small{color:var(--muted);font-size:11.5px;line-height:1.35}
     <div class="bar">
       <h1>Daily list of Incoming Inspection</h1>
       <div class="session">
-        <div class="session pick"><b>▶ เลือกวันที่และรอบที่จะตรวจ</b>
+        <div class="session pick"><b>▶ เลือกวันที่และรอบที่ตรวจ</b>
         <label>วันที่ตรวจสอบ<input type="date" id="sDate"></label>
         <label>รอบ<select id="sHalf"><option>เช้า</option><option>บ่าย</option></select></label></div>
-        <button class="btn theme sm" id="themeBtn" aria-label="สลับโหมดสี"></button>
+        <span class="ver" title="เวอร์ชันของแอป — ทุกคนควรเห็นเลขเดียวกัน">V 1.0.0</span><button class="btn theme sm" id="themeBtn" aria-label="สลับโหมดสี"></button>
       </div>
     </div>
     <nav role="tablist" id="tabs"></nav>
@@ -230,6 +243,7 @@ const Core = (() => {
     g2Types: ['STK', 'DISPLAY', 'CARD', 'TAMPER SEAL', 'PAPER', 'LABEL'], // กลุ่ม 2: Dimension = คนเดียวกับ Appearance, Function = ผู้ตรวจ Function กลุ่ม 2
     g3Types: ['BOX', 'PARTITION'],                                         // กลุ่ม 3: Dimension / Function = คนเดียวกับ Appearance (กลุ่ม 1 = Type อื่นทั้งหมด)
     countP5ToCap: false,   // เป้า Phase 5 ทั้ง 3 part นับรวมในโควตา Appearance ของ approver หรือไม่
+    dfBlank: false,        // เว้นว่าง Dimension / Function ไว้ก่อน (ไม่แจกตอนนี้ ยกเว้น "-")
     dfSkip5: false,        // Dim/Func ที่ Phase 5 (แต่ไม่ใช่ 5 ทั้ง 3 part) ให้ใส่ "-" หรือไม่
   };
 
@@ -424,8 +438,9 @@ const Core = (() => {
 
     const roster = rosterIn.filter(p => p.present);
     const appPeople = roster.filter(p => p.app).map(p => ({
-      name: p.name, base: p.cap || cfg.appCap, n: 0, omi: false, types: {},
+      name: p.name, base: p.cap || cfg.appCap, n: (cfg.prior && cfg.prior[p.name]) || 0, omi: false, types: {},
     }));
+    if (cfg.prior) { const t = appPeople.filter(p => p.n).map(p => `${p.name} ${p.n}`); if (t.length) warnings.push(`รอบนี้แจกไปแล้ว (นับรวมในการกระจาย): ${t.join(' · ')}`); }
 
     const cands = [];
     for (const it of pool) {
@@ -561,7 +576,7 @@ const Core = (() => {
         if (p && it.forceMode === 'swap') { const v = victimFor(p); if (v) carryVictim(v, p); }
       }
       if (!p) continue;
-      give(p, it); it.flags.push(it.forceTarget ? 'สลับกับ ' + it.forceTarget : it.forceMode === 'swap' ? 'สลับ' : 'แจกเพิ่ม');
+      give(p, it); it.flags.push(it.forceTarget ? 'สลับกับ ' + it.forceTarget : it.forceMode === 'resv' ? 'จองไว้' : it.forceMode === 'swap' ? 'สลับ' : 'แจกเพิ่ม');
     }
     // ---- Dimension / Function ----
     // กลุ่ม 1 (Type อื่นทั้งหมดที่ไม่ใช่กลุ่ม 2 / 3): Dimension = ผู้ตรวจที่ติ๊ก Dimension, Function = ผู้ตรวจที่ติ๊ก Function กลุ่ม 1
@@ -576,6 +591,7 @@ const Core = (() => {
         const g = groupOf(it.type);
         if (!it.isNew && ph.n === 0) { it[field] = '-'; continue; }
         if (cfg.dfSkip5 && !it.isNew && ph.n === 5) { it[field] = '-'; continue; }
+        if (cfg.dfBlank) { it[field] = ''; continue; }
         if (g === 3 || (g === 2 && field === 'dim')) { it[field] = it.app; continue; }
         const ek = field === 'dim' ? 'dim' : (g === 2 ? 'fun2' : 'fun1');
         const el = roster.filter(p => p.df && p.df[ek]);
@@ -591,7 +607,7 @@ const Core = (() => {
       }
     }
     const missingDF = items.filter(x => x.status === 'assigned' && (x.dim === '' || x.fun === '')).length;
-    if (missingDF) warnings.push(`${missingDF} รายการยังไม่มีผู้ตรวจ Dimension/Function (ยังไม่ได้ติ๊กผู้ตรวจ Dimension / Function กลุ่ม 1 / Function กลุ่ม 2 ในหน้าผู้ตรวจ)`);
+    if (missingDF && !cfg.dfBlank) warnings.push(`${missingDF} รายการยังไม่มีผู้ตรวจ Dimension/Function (ยังไม่ได้ติ๊กผู้ตรวจ Dimension / Function กลุ่ม 1 / Function กลุ่ม 2 ในหน้าผู้ตรวจ)`);
 
     for (const x of items) x.nextSess = (x.status === 'carry' || x.status === 'ssl') ? { date: nxt.date, half: nxt.half } : null;
     return { items, cands, held, warnings, lastQueue: newLast, lastSsl: newLastSsl };
@@ -761,7 +777,7 @@ async function clearMaster(k) {
   else if (k === 'history') { S.history = []; label = 'ประวัติ Batch'; }
   else if (k === 'mrp') { m.mrp = {}; label = 'MRP → ผู้ปล่อย'; }
   else if (k === 'all') { S.master = { pk: {}, mrp: {}, typ: {}, vendors: {}, phF: {} }; S.history = []; label = 'ข้อมูลหลักทั้งหมด'; await clearMpk(); }
-  S.clrArm = '';
+  S.clrArm = ''; if (S.master.upAt) { if (k === 'all') S.master.upAt = {}; else delete S.master.upAt[k]; }
   if (k === 'master' || k === 'all') [...S.pool, ...S.backlog, ...(S.imp ? [...S.imp.keep, ...S.imp.dup, ...S.imp.pt] : [])].forEach(x => { delete x.pAm; delete x.pDm; delete x.pFm; });
   await saveMaster(); save(); rebuildPool(); render();
   toast(`ล้าง${label}แล้ว — อัปโหลดไฟล์ใหม่ได้เลย`, 6000);
@@ -961,6 +977,7 @@ async function importMaster(kind, file) {
       m.phImp = Date.now();   // ไฟล์ Phase ที่เพิ่งอัปโหลดใหม่กว่าค่าที่เรียนรู้ไว้ก่อนหน้า
       [...S.pool, ...S.backlog, ...(S.imp ? [...S.imp.keep, ...S.imp.dup, ...S.imp.pt] : [])].forEach(x => { delete x.pAm; delete x.pDm; delete x.pFm; });
     }
+    if (kind !== 'handoff') (m.upAt = m.upAt || {})[kind] = Date.now();
     await saveMaster(); save(); rebuildPool();
     toast('นำเข้าแล้ว: ' + msg);
   } catch (e) { toast('นำเข้าไม่สำเร็จ: ' + e.message, 7000); }
@@ -1151,7 +1168,8 @@ const ckCols = layoutFz([{ k: 'ksel', h: '', v: () => '', nf: true, fz: true, fw
   mk('new', { r: (x, i) => `<td><select data-i="${i}" data-f="newManual" aria-label="New ${esc(x.batch)}"><option value="" ${!x.newManual ? 'selected' : ''}>อัตโนมัติ (${x.autoNew ? 'New' : '-'})</option><option value="New" ${x.newManual === 'New' ? 'selected' : ''}>New</option><option value="-" ${x.newManual === '-' ? 'selected' : ''}>ไม่ใช่ New</option></select></td>` }),
   mk('halal', { r: (x, i) => `<td id="hl${i}">${esc(x.halal)}</td>` }),
   mk('tag', { r: (x, i) => `<td id="fl${i}">${flagsOf(x)}</td>` }),
-  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl ? `<td><select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
+  { k: 'resv', h: 'จองผู้ตรวจ (Appearance)', v: x => x.forceApp || '', r: (x, i) => `<td><select data-i="${i}" data-f="forceApp" aria-label="จองผู้ตรวจ ${esc(x.batch)}"><option value="">-</option>${S.roster.filter(p => p.app).map(p => `<option ${x.forceApp === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>` },
+  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslDone || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">แจ้ง WH แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
   mk('urgent', { r: (x, i) => inp(i, 'urgent', x.urgent, 76) }), mk('remark', { r: (x, i) => inp(i, 'remark', x.remark, 170) })], true);
 function ckBody() {
   const f = CK[S.fCheck], spec = filterSpec('ck', ckCols, S.pool);
@@ -1163,6 +1181,7 @@ function vCheck() {
   if (S._vl !== S.daily.length) { S._vl = S.daily.length; fillVendors(S.pool); }
   if (!S.pool.length) return `<div class="panel empty">ยังไม่มีรายการ นำเข้าไฟล์ Export ด้านบนก่อน</div>`;
   const n = ckCounts(), c = S.fCheck || 'all';
+  const nSslNew = S.pool.filter(x => x.ssl && !x.sslDone && !p5(x)).length;
   return `${fbarHtml('ck')}<div class="toolbar">
     <div class="steps">
       <div class="step"><span class="no">&nbsp;</span>${stat('all', 'ทั้งหมด', S.pool.length, c)}</div>
@@ -1184,26 +1203,40 @@ function vCheck() {
     <span class="sdiv"></span><span class="muted small">SSL ที่เลือก</span>
     <button class="btn sm" data-act="sslSel" data-v="now" data-ns ${S.ckSel.size ? '' : 'disabled'}>ตรวจรอบนี้</button><button class="btn sm" data-act="sslSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>ยกไปรอบถัดไป</button>
     ${S.fCheck === 'p5a' ? `<span class="sdiv"></span><button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'}>ยืนยัน Phase 5 ทั้ง 3 part</button>` : ''}
-    ${n.ssl ? `<span class="sdiv"></span><span class="muted small">SSL ทั้งหมด (${n.ssl})</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไป</button>` : ''}
+    ${nSslNew ? `<span class="sdiv"></span><span class="muted small">SSL ใหม่ทั้งหมด (${nSslNew})</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไป</button>` : ''}
     <span class="sp"></span><button class="btn sm dlbtn" data-act="dlMissing" title="ไฟล์สำหรับนำไปอัปเดตฐานข้อมูลต้นทาง">⬇ Export รายการ PK ไม่มี MRP / Phase ที่เปลี่ยน</button></div>
   ${typeDl()}
   <div class="tw"><table><thead>${gridHead('ck', ckCols)}</thead><tbody id="ckBody">${ckBody()}</tbody></table></div>`;
 }
-async function dlMissing() {
+function missingSets(pool) {
   const seen = new Set(), a = [], b = new Map();
   const tail = x => [x.newTxt, x.pA.raw, x.pD.raw, x.pF.raw, x.oldCode, x.halal === '-' ? '' : x.halal];
-  S.pool.forEach(x => {
+  pool.forEach(x => {
     const m = S.master.pk[x.pk] || [], ph = phOf(x.pk), nw = x.mrpManual || x.mrpExport || '';
     if (!m[5] && !seen.has(x.pk)) { seen.add(x.pk); a.push([x.pk, x.name, x.type, x.mrp, ...tail(x)]); }
     const mrpD = !!(m[5] && nw && m[5] !== nw), phD = CK.phChg(x);
     if ((mrpD || phD) && !b.has(x.pk)) b.set(x.pk, [x.pk, x.name, x.type, m[5] || '', nw || x.mrp, ph[0] || '', x.pA.raw, ph[1] || '', x.pD.raw, ph[2] || '', x.pF.raw, x.newTxt, x.oldCode, x.halal === '-' ? '' : x.halal, [mrpD ? 'MRP' : '', phD ? 'Phase' : ''].filter(Boolean).join(' + ')]);
   });
-  if (!a.length && !b.size) { toast('ไม่มี PK ที่ไม่มี MRP และไม่มี MRP / Phase ที่เปลี่ยน'); return; }
+  return { a, b: [...b.values()] };
+}
+async function writeMissing(a, b, tag) {
+  if (!a.length && !b.length) { toast('ไม่มี PK ที่ไม่มี MRP และไม่มี MRP / Phase ที่เปลี่ยน'); return; }
   const wb = new ExcelJS.Workbook();
+  const mvOld = (r, i) => { const x = r.slice(); const [o] = x.splice(i, 1); x.splice(1, 0, o); return x; };   // ย้าย Old code มาต่อจาก PK code
   const sheet = (name, head, rows, w) => { const ws = wb.addWorksheet(name); ws.addRow(head); ws.getRow(1).font = { bold: true }; rows.forEach(r => ws.addRow(r)); w.forEach((x, i) => { ws.getColumn(i + 1).width = x; }); };
-  if (a.length) sheet('PK ไม่มี MRP', ['PK code', 'Name', 'Type PK', 'MRP', 'New', 'Phase Appearance', 'Phase Dimension', 'Phase Function', 'Old code', 'Halal'], a, [14, 40, 12, 8, 8, 12, 12, 12, 14, 8]);
-  if (b.size) sheet('MRP และ Phase ที่เปลี่ยน', ['PK code', 'Name', 'Type PK', 'MRP เดิม (Master)', 'MRP ใหม่', 'Phase App เดิม', 'Phase App ใหม่', 'Phase Dim เดิม', 'Phase Dim ใหม่', 'Phase Func เดิม', 'Phase Func ใหม่', 'New', 'Old code', 'Halal', 'สิ่งที่เปลี่ยน'], [...b.values()], [14, 40, 12, 16, 12, 12, 12, 12, 12, 12, 12, 8, 14, 8, 14]);
-  await saveFile(`PK_ไม่มีMRP_และ_MRP-Phaseที่เปลี่ยน_${dateTag()}.xlsx`, await wb.xlsx.writeBuffer());
+  if (a.length) sheet('PK ไม่มี MRP', ['PK code', 'Old code', 'Name', 'Type PK', 'MRP', 'New', 'Phase Appearance', 'Phase Dimension', 'Phase Function', 'Halal'], a.map(r => mvOld(r, 8)), [14, 14, 40, 12, 8, 8, 12, 12, 12, 8]);
+  if (b.length) sheet('MRP และ Phase ที่เปลี่ยน', ['PK code', 'Old code', 'Name', 'Type PK', 'MRP เดิม (Master)', 'MRP ใหม่', 'Phase App เดิม', 'Phase App ใหม่', 'Phase Dim เดิม', 'Phase Dim ใหม่', 'Phase Func เดิม', 'Phase Func ใหม่', 'New', 'Halal', 'สิ่งที่เปลี่ยน'], b.map(r => mvOld(r, 12)), [14, 14, 40, 12, 14, 10, 12, 12, 12, 12, 12, 12, 8, 8, 14]);
+  await saveFile(`PK_ไม่มีMRP_และ_MRP-Phaseที่เปลี่ยน_${tag}.xlsx`, await wb.xlsx.writeBuffer());
+}
+async function dlMissing() { const r = missingSets(S.pool); await writeMissing(r.a, r.b, dateTag()); }
+async function saveSnap() {   // เก็บรายการ MRP/Phase ที่ต้องอัปเดต ณ ตอนบันทึกรอบ ไว้ให้โหลดย้อนหลัง
+  try {
+    const r = missingSets(S.pool), k = S.date + '|' + S.half, all = (await idb.get('snaps')) || {}, o = all[k] || { a: [], b: [] };
+    const mg = (x, y) => { const m = new Map(x.map(v => [v[0], v])); y.forEach(v => m.set(v[0], v)); return [...m.values()]; };
+    all[k] = { a: mg(o.a, r.a), b: mg(o.b, r.b), ts: Date.now() };
+    Object.keys(all).sort().reverse().slice(40).forEach(x => delete all[x]);
+    await idb.set('snaps', all);
+  } catch (e) { }
 }
 function updCounts() {
   const n = ckCounts(); Object.entries(n).forEach(([k, v]) => { const e = document.querySelector(`[data-cnt="${k}"]`); if (e) e.textContent = v; });
@@ -1290,6 +1323,7 @@ function vPeople() {
     </div></div>
     <div class="row" style="margin-top:12px;gap:8px 28px">
       <label class="chk"><input type="checkbox" id="c_countP5ToCap" ${c.countP5ToCap ? 'checked' : ''}><span>นับเป้า Phase 5 ทั้ง 3 part ที่ผู้ปล่อยรับเอง รวมในโควตา Appearance</span></label>
+      <label class="chk"><input type="checkbox" id="c_dfBlank" ${c.dfBlank ? 'checked' : ''}><span>เว้นว่าง Dimension / Function ไว้ก่อน (ไม่แจกตอนนี้ · ไปเลือกที่หน้าผลการแจกภายหลัง)</span></label>
       <label class="chk"><input type="checkbox" id="c_dfSkip5" ${c.dfSkip5 ? 'checked' : ''}><span>Dim/Func ที่ Phase 5 (ไม่ใช่ 5 ทั้ง 3 part) ใส่ "-" ไม่แจก</span></label>
     </div></div></details>
   <details class="panel" data-fold="ppl" ${fo('ppl')}><summary>ผู้ตรวจรอบนี้</summary>
@@ -1317,8 +1351,8 @@ function vPeople() {
   <details class="panel" ${S.openStats ? 'open' : ''} id="statsBox"><summary>สถิติคิวเร่ง, OMI และ SSL</summary>
     <div class="row" style="margin:6px 0 12px"><span class="muted small">เลือกผู้รับ เร่ง / OMI / SSL เองที่ตาราง "ผู้ตรวจรอบนี้" · สถิติเก็บเมื่อกด "บันทึกรอบนี้" (SSL นับเป็นรอบ)</span><span class="sp"></span>
       ${S.log.length ? `<button class="btn sm danger" data-act="clearLog">ล้างสถิติ</button>` : ''}</div>
-    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th><th>รวมเร่ง</th><th>เร่งวันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th>รวม OMI</th><th>OMI วันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th>รวม SSL<br><span class="muted small">(รอบ)</span></th><th>SSL ล่าสุด</th></tr></thead><tbody>
-    ${L.names.map(n => { const t = L.tot(n), td = k => S.log.filter(e => e.n === n && e.k === k && e.d === todayIso()).length; return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td><td class="mono">${t.u}</td><td class="mono">${td('เร่ง')}</td><td class="mono">${t.o}</td><td class="mono">${td('OMI')}</td><td class="mono">${t.s}</td><td class="small">${esc(sslLastTxt(n)) || '<span class="muted">-</span>'}</td></tr>`; }).join('')}
+    <div class="tw free"><table><thead><tr><th class="s1" style="min-width:90px">ชื่อ</th><th class="gU">รวมเร่ง</th><th class="gU">เร่งวันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th class="gO">รวม OMI</th><th class="gO">OMI วันนี้<br><span class="muted small">(${esc(Core.dmy(todayIso()))})</span></th><th class="gS">รวม SSL<br><span class="muted small">(รอบ)</span></th><th class="gS">SSL ล่าสุด</th></tr></thead><tbody>
+    ${L.names.map(n => { const t = L.tot(n), td = k => S.log.filter(e => e.n === n && e.k === k && e.d === todayIso()).length; return `<tr><td class="s1"><button class="btn sm" data-sp="${esc(n)}" aria-pressed="${S.statPerson === n}">${esc(n)}</button></td><td class="mono gU">${t.u}</td><td class="mono gU">${td('เร่ง')}</td><td class="mono gO">${t.o}</td><td class="mono gO">${td('OMI')}</td><td class="mono gS">${t.s}</td><td class="small gS">${esc(sslLastTxt(n)) || '<span class="muted">-</span>'}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${S.log.length ? '' : '<p class="muted small" style="margin:8px 0 0">ยังไม่มีสถิติ จะเริ่มนับเมื่อบันทึกรอบแรก</p>'}
     ${spDetail()}
@@ -1386,6 +1420,8 @@ function vResult() {
   <div id="resTb">${resToolbar()}</div><div id="resBody">${S.resMode === 'person' && !S.fRes ? resPerson() : resTable()}</div>`;
 }
 const rankNames = (names, by) => names.map((n, i) => [n, i]).sort(([a, i], [b, j]) => { const A = by[a], B = by[b], c = x => x.app.filter(y => y.status === 'assigned').length; return (c(B) - c(A)) || (B.dim.length - A.dim.length) || (B.fun.length - A.fun.length) || (i - j); }).map(x => x[0]);
+/* รอบเดียวกัน (วันที่ + เช้า/บ่าย) ที่บันทึกไปแล้ว: จำนวน Appearance ต่อคน ใช้ถ่วงให้แจกเพิ่มกระจายเท่าๆ กัน */
+function priorCounts() { const m = {}; S.daily.forEach(r => { if (r.date === S.date && r.half === S.half && r.app && r.app !== '-' && r.status !== 'approver') m[r.app] = (m[r.app] || 0) + 1; }); return m; }
 function resKeys() {
   const R = S.result, by = Core.perPerson(R.items);
   const names = S.roster.map(p => p.name).filter(n => by[n]);
@@ -1583,6 +1619,7 @@ async function dlMaster() {
 }
 const dc = (k, h, v, cls) => ({ k, h, v, cls });
 const THM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const dyTxtCol = (k, h, w) => Object.assign(dc(k, h, r => r[k]), { r: r => `<td><input type="text" data-dyf="${k}" data-id="${esc(r.id)}" value="${esc(r[k] || '')}" autocomplete="off" style="width:${w}px" aria-label="${h} ${esc(r.batch)}"></td>` });
 const dyEditCol = (k, h) => Object.assign(dc(k, h, r => r[k]), { r: r => `<td><input type="text" list="dlNames" data-dyf="${k}" data-id="${esc(r.id)}" value="${esc(r[k] || '')}" autocomplete="off" style="width:112px" aria-label="${h} ${esc(r.batch)}"></td>` });
 /* คอลัมน์เรียงเหมือนไฟล์รายการตรวจสอบประจำวัน (วันที่/รอบ/Batch ย้ายมาหน้าสุดเพื่อตรึงไว้ขณะเลื่อน) */
 const dyCols = layoutFz([
@@ -1595,9 +1632,9 @@ const dyCols = layoutFz([
   dc('pa', 'Phased Appearance', r => r.pa), dc('pd', 'Phased Dimension', r => r.pd), dc('pf', 'Phased Function', r => r.pf),
   Object.assign(dc('pk', 'PK code', r => r.pk, 'mono'), { fz: true, fw: 130 }), dc('old', 'Old code', r => r.old, 'mono'), Object.assign(dc('name', 'Name', r => r.name, 'nm'), { fz: true, fw: 220 }),
   dc('po', 'PO', r => r.po, 'mono'), dc('qty', 'QTY', r => r.qty, 'mono'), dc('pack', 'Pack Size', r => r.pack), dc('vname', 'Vendor Name', r => r.vname), dc('vno', 'Vendor NO', r => r.vno, 'mono'),
-  dc('halal', 'Halal', r => r.halal), dc('country', 'Cntry/Reg of Origin', r => r.country), dc('new', 'New', r => (r.isNew ? 'New' : '-')), dc('urgent', 'เร่ง', r => r.urgent), dc('lt', 'Long-Term Char', r => r.lt),
+  dc('halal', 'Halal', r => r.halal), dc('country', 'Cntry/Reg of Origin', r => r.country), dc('new', 'New', r => (r.isNew ? 'New' : '-')), dyTxtCol('urgent', 'เร่ง', 56), dc('lt', 'Long-Term Char', r => r.lt),
   dyEditCol('app', 'Appearance ผู้ตรวจ'), dyEditCol('dim', 'Dimension ผู้ตรวจ'), dyEditCol('fun', 'Function ผู้ตรวจ'),
-  dc('ap', 'Approved ผู้ปล่อย', r => r.approver), dc('remark', 'Remark', r => r.remark), dc('mrp', 'MRP', r => r.mrp, 'mono'),
+  dc('ap', 'Approved ผู้ปล่อย', r => r.approver), dyTxtCol('remark', 'Remark', 150), dc('mrp', 'MRP', r => r.mrp, 'mono'),
   Object.assign(dc('del', '', () => ''), { nf: true, r: r => `<td><button class="btn sm danger" data-act="dyDel" data-id="${esc(r.id)}" aria-label="ลบ ${esc(r.batch)}">ลบ</button></td>` })]);
 dyCols.fzKey = 'fzDy'; dyCols.fzOrd = ['month', 'date', 'half', 'batch', 'created', 'pk', 'name']; dyCols.fzDef = 'batch'; layoutFz(dyCols, true);
 document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && t.dataset.fold) { S.fold = S.fold || {}; S.fold[t.dataset.fold] = t.open; uiSave(); } }, true);
@@ -1749,6 +1786,12 @@ async function importDaily(file) {
 async function dyEdit(id, field, val) {
   const r = S.daily.find(x => x.id === id); if (!r) return;
   const v = String(val).trim(); if ((r[field] || '') === v) return;
+  if (field === 'urgent') {   // เร่งเพิ่ม/ถอดภายหลัง → ปรับสถิติคิวเร่งให้อัตโนมัติ
+    const mine = e => e.k === 'เร่ง' && e.b === r.batch && e.d === r.date && e.h === r.half;
+    S.log = (S.log || []).filter(e => !mine(e));
+    if (v && r.app && r.app !== '-') S.log.push({ k: 'เร่ง', d: r.date, h: r.half, n: r.app, b: r.batch, c: r.pk, nm: r.name });
+    save();
+  }
   await putDaily([Object.assign({}, r, { [field]: v })]); rerenderDaily();
 }
 async function dyAct(a, d) {
@@ -1796,6 +1839,37 @@ async function dyAct(a, d) {
   if (a === 'dyExp') { await dyExport(S.daily.filter(r => String(r.date).startsWith(S.dyYear)).sort((x, y) => (x.date + x.half).localeCompare(y.date + y.half)), S.dyYear); return; }
   if (a === 'dyExpF') { await dyExport(dyList(), `${S.dyYear}_กรอง`); return; }
 }
+function apStats() {
+  const o = {};
+  S.daily.filter(r => String(r.date).startsWith(S.dyYear) && r.approver).forEach(r => { const e = (o[r.approver] = o[r.approver] || { n: 0, self: 0, b: new Set() }); e.n++; e.b.add(r.batch); if (r.app === r.approver) e.self++; });
+  const rows = Object.entries(o).sort((a, b) => b[1].n - a[1].n);
+  if (!rows.length) return '<p class="muted small">ยังไม่มีข้อมูลผู้ปล่อยในปีนี้</p>';
+  return `<div class="tw free" style="max-width:520px"><table><thead><tr><th>ผู้ปล่อย</th><th>รายการ (Batch)</th><th>ตรวจเอง (Phase 5)</th><th>ผู้อื่นตรวจ</th></tr></thead><tbody>${rows.map(([n, e]) => `<tr><td>${esc(n)}</td><td class="mono">${e.b.size}</td><td class="mono">${e.self}</td><td class="mono">${e.n - e.self}</td></tr>`).join('')}</tbody></table></div>`;
+}
+/* ดาวน์โหลดย้อนหลัง: เป้ารวม / ใบเป้าหมายทุกคน / รายการ MRP-Phase ที่ต้องอัปเดต ของรอบที่บันทึกไปแล้ว */
+function dyBack() {
+  const last = S.daily.reduce((m, r) => ((r.date || '') + (r.half === 'บ่าย' ? '1' : '0') > m.k ? { k: (r.date || '') + (r.half === 'บ่าย' ? '1' : '0'), d: r.date, h: r.half } : m), { k: '', d: S.date, h: S.half });
+  return `<details class="panel" data-fold="dyback" ${S.fold && S.fold.dyback === true ? 'open' : ''}><summary>ไฟล์รายการตรวจสอบย้อนหลัง</summary>
+    <div class="row" style="gap:10px;align-items:end;margin:6px 0"><label class="f">วันที่<input type="date" id="bkDate" value="${esc(last.d || S.date)}"></label>
+    <label class="f">รอบ<select id="bkHalf"><option ${last.h === 'บ่าย' ? '' : 'selected'}>เช้า</option><option ${last.h === 'บ่าย' ? 'selected' : ''}>บ่าย</option></select></label>
+    <button class="btn" data-act="bkTotal">ข้อมูลสำหรับลงไฟล์รายการตรวจสอบ (.xlsx)</button><button class="btn" data-act="bkAll">ใบเป้าหมายทุกคน (.xlsx)</button><button class="btn" data-act="bkMrp">PK ไม่มี MRP / Phase ที่เปลี่ยน (.xlsx)</button></div>
+    <span class="muted small">ข้อมูลมาจากรายการตรวจสอบประจำวันของรอบที่เลือก (รวมที่แก้ไขภายหลัง) · รายการ MRP/Phase เก็บไว้ตอนกดบันทึกรอบ</span></details>`;
+}
+function bkRows() { const d = $('#bkDate').value, h = $('#bkHalf').value; return { d, h, rows: S.daily.filter(r => r.date === d && r.half === h) }; }
+const histItem = r => ({ status: 'assigned', batch: r.batch, created: r.created, pA: { raw: r.pa || '' }, pD: { raw: r.pd || '' }, pF: { raw: r.pf || '' }, pk: r.pk, oldCode: r.old || '', name: r.name, po: r.po || '', qty: r.qty || '', pack: r.pack || '', vname: r.vname || '', vno: r.vno || '', halal: r.halal || '', country: r.country || '', newTxt: r.isNew ? 'New' : '-', urgent: r.urgent || '', lt: r.lt || '', app: r.app || '', dim: r.dim || '', fun: r.fun || '', approver: r.approver || '', remark: r.remark || '', mrp: r.mrp || '' });
+async function bkAct(a) {
+  const { d, h, rows } = bkRows(); if (!rows.length) { toast(`ไม่พบรายการของ ${Core.dmy(d)} ${h}`); return; }
+  if (a === 'bkTotal') { await dyExport(rows, `${d}_${h}`); return; }
+  if (a === 'bkAll') {
+    const keep = [S.result, S.date, S.half];
+    try { S.result = { items: rows.map(histItem) }; S.date = d; S.half = h; const names = personNames(); await saveFile(`ใบเป้าหมายทุกคน_${d}_${h}.xlsx`, await bookBuf(names)); }
+    finally { [S.result, S.date, S.half] = keep; }
+    return;
+  }
+  const all = (await idb.get('snaps')) || {}, sn = all[d + '|' + h];
+  if (!sn) { toast('ไม่มีรายการ MRP/Phase ที่เก็บไว้ของรอบนี้ (เก็บตั้งแต่เวอร์ชันนี้เป็นต้นไป)'); return; }
+  await writeMissing(sn.a, sn.b, `${d}_${h}`);
+}
 function vDaily() {
   const years = [...new Set(S.daily.map(r => String(r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
   if (!S.dyYear || (years.length && !years.includes(S.dyYear))) S.dyYear = years[0] || String(new Date().getFullYear());
@@ -1808,39 +1882,41 @@ function vDaily() {
     <label class="small muted">เรียงวันที่ <select id="dySort"><option value="desc" ${S.dySort === 'asc' ? '' : 'selected'}>ใหม่ → เก่า</option><option value="asc" ${S.dySort === 'asc' ? 'selected' : ''}>เก่า → ใหม่</option></select></label><span class="sp"></span>
     <span class="muted small">${DB ? 'บันทึกแบบเรียลไทม์ ใช้ร่วมกันทุกคนที่เปิดหน้านี้' : 'ยังไม่ได้เชื่อมฐานข้อมูลร่วม — ข้อมูลเก็บเฉพาะเครื่องนี้'} · ทั้งหมด ${S.daily.length} รายการ</span></div>
   ${dyTools()}
-  <h2>สถิติรายคน ปี ${esc(S.dyYear)}</h2>
+  ${dyBack()}
+  <details class="panel" data-fold="dyst" ${S.fold && S.fold.dyst === true ? 'open' : ''}><summary>สถิติผู้ตรวจ ปี ${esc(S.dyYear)}</summary>
   ${fbarHtml('st')}
-  <div class="tw" style="max-width:720px;max-height:340px;margin-bottom:18px"><table><thead>${gridHead('st', stCols)}</thead><tbody id="stBody">${stBody()}</tbody></table></div>
-  <h2>รายการตรวจสอบประจำวัน${S.dyPerson ? ` · ${esc(S.dyPerson)}` : ''}</h2>
+  <div class="tw" style="max-width:720px;max-height:340px;margin-bottom:8px"><table><thead>${gridHead('st', stCols)}</thead><tbody id="stBody">${stBody()}</tbody></table></div></details>
+  <details class="panel" data-fold="dyap" ${S.fold && S.fold.dyap === true ? 'open' : ''}><summary>สถิติผู้ปล่อย ปี ${esc(S.dyYear)}</summary>${apStats()}</details>
+  <details class="panel" data-fold="dylist" ${S.fold && S.fold.dylist === true ? 'open' : ''}><summary>รายการตรวจสอบประจำวัน${S.dyPerson ? ` · ${esc(S.dyPerson)}` : ''}</summary>
   ${fbarHtml('dy')}
-  <div class="tw"><table><thead>${gridHead('dy', dyCols)}</thead><tbody id="dyBody">${dyRows()}</tbody></table></div>`;
+  <div class="tw"><table><thead>${gridHead('dy', dyCols)}</thead><tbody id="dyBody">${dyRows()}</tbody></table></div></details>`;
 }
 
 /* ---------------- ข้อมูลหลัก ---------------- */
 function vMaster() {
   const m = S.master;
   const nPh = Object.values(m.pk).filter(r => r[0]).length, nOld = Object.values(m.pk).filter(r => r[3]).length, nH = Object.values(m.pk).filter(r => r[4]).length;
-  const slot = (k, t, d) => `<div><label class="drop slim" for="m_${k}"><b>${t}</b><span class="muted small">${d}</span></label><input type="file" id="m_${k}" data-m="${k}" accept=".xlsx,.xls" hidden><div class="row" style="margin-top:4px"><button class="btn sm danger" data-act="mclr" data-k="${k}">${S.clrArm === k ? 'กดอีกครั้งเพื่อยืนยันล้าง' : 'ล้างข้อมูลที่อัปโหลด'}</button></div></div>`;
-  return `<div class="stats" style="margin-bottom:14px">
+  const slot = (k, t, d) => `<div><label class="drop slim" for="m_${k}"><b>${t}</b><span class="muted small">${d}</span><span class="upat">${(S.master.upAt || {})[k] ? 'อัปโหลดล่าสุด ' + new Date(S.master.upAt[k]).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'ยังไม่เคยอัปโหลด'}</span></label><input type="file" id="m_${k}" data-m="${k}" accept=".xlsx,.xls" hidden><div class="row" style="margin-top:4px"><button class="btn sm danger" data-act="mclr" data-k="${k}">${S.clrArm === k ? 'กดอีกครั้งเพื่อยืนยันล้าง' : 'ล้างข้อมูลที่อัปโหลด'}</button></div></div>`;
+  return `<div class="row" style="margin:0 0 12px"><button class="btn primary" data-go="import">นำเข้าไฟล์ Export SAP HANA →</button></div>
+  <div class="stats one" style="margin-bottom:14px">
     <div class="stat static"><b>${Object.keys(m.pk).length}</b><span>PK code</span></div>
-    <div class="stat static"><b>${nPh}</b><span>มี Phase</span></div>
-    <div class="stat static"><b>${Object.keys(m.phF || {}).length}</b><span>Phase จากไฟล์ล่าสุด${m.phImp ? ' · ' + new Date(m.phImp).toLocaleString('th-TH') : ''}</span></div>
     <div class="stat static"><b>${nOld}</b><span>มี Old code</span></div>
-    <div class="stat static"><b>${nH}</b><span>มี Halal</span></div>
     <div class="stat static"><b>${S.history.length}</b><span>Batch ที่แจกแล้ว</span></div>
+    <div class="stat static"><b>${nPh}</b><span>มี Phase</span></div>
+    <div class="stat static"><b>${Object.keys(m.phF || {}).length}</b><span>Phase จากไฟล์ล่าสุด</span></div>
+    <div class="stat static"><b>${nH}</b><span>มี Halal</span></div>
     <div class="stat static"><b>${Object.keys(m.vendors || {}).length}</b><span>Vendor ใน master</span></div></div>
   <div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
-    ${slot('history', 'รายการตรวจสอบประจำวัน', 'บันทึกรายการ + เรียนรู้ Phase / MRP / Halal')}
+    ${slot('history', 'รายการตรวจสอบประจำวัน', 'รายการตรวจสอบ / Phase / MRP / Halal')}
     ${slot('master', 'ไฟล์ Master (Phase / Old code)', 'Phase / Old code / MRP')}
-    ${slot('halal', 'ไฟล์ Halal', 'PK code (A) · Old code (B) · Halal (G)')}
-    ${slot('vendor', 'ไฟล์ Vendor', 'Vendor No. / Name / Country')}
+    ${slot('halal', 'ไฟล์ Halal', 'PK code / Old code / Halal')}
+    ${slot('vendor', 'ไฟล์ Vendor', 'Vendor No. / Vendor Name / Country')}
   </div>
   <details class="fold" style="margin-top:14px" ${S.fmTeam ? 'open' : ''}><summary>ใช้ร่วมกันในทีม</summary>
     <div class="foldb"><b>Google Sheet (Apps Script)</b> <span class="muted small">ซิงค์ผู้ตรวจ ผู้ปล่อย คิว และรายการประจำวัน · ตั้งค่าตาม gas/README.md</span>
       <div class="row" style="margin-top:6px"><input type="text" id="gUrl" placeholder="URL เว็บแอป Apps Script" value="${esc(S.cfg.gasUrl || '')}" style="flex:2;min-width:240px"><input type="text" id="gTok" placeholder="TOKEN" value="${esc(S.cfg.gasToken || '')}" style="flex:1;min-width:160px"><button class="btn primary" data-act="gasConnect">เชื่อมต่อ</button>${gasOn() ? '<button class="btn" data-act="gasPull">ดึงล่าสุด</button><button class="btn" data-act="gasPush" title="ใช้ข้อมูลของเครื่องนี้เป็นหลัก เขียนทับชีต">ส่งขึ้นชีต</button>' : ''}</div>
       <div class="row" style="margin-top:12px"><b>ไฟล์ส่งต่องาน</b> <span class="muted small">ทางเลือกเมื่อไม่ใช้ Google Sheet</span><span class="sp"></span><button class="btn" data-act="dlHandoff">ดาวน์โหลด (.zip)</button>
       <label class="btn" for="m_handoff" style="cursor:pointer">โหลดไฟล์…</label><input type="file" id="m_handoff" data-m="handoff" accept=".zip,.json" hidden></div></div></details>
-  <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn primary" data-go="import">ถัดไป: นำเข้าไฟล์ Export →</button></div>
   <details class="fold" style="margin-top:14px" ${S.fmOpen ? 'open' : ''}><summary>MRP → ผู้ปล่อย (${Object.keys(m.mrp).length})</summary><div class="foldb">
   <div class="row" style="margin-bottom:6px"><span class="sp"></span><button class="btn sm danger" data-act="mclr" data-k="mrp">${S.clrArm === 'mrp' ? 'กดอีกครั้งเพื่อยืนยันล้าง' : 'ล้างรายการนี้'}</button></div>
   <div class="tw free" style="max-width:440px"><table><thead><tr><th>MRP</th><th>ผู้ปล่อย</th><th></th></tr></thead><tbody>
@@ -1874,13 +1950,14 @@ function runDist() {
   if (nv) { S.tab = 'import'; S.impTab = 'keep'; S.fCheck = 'noVendor'; render(); toast(`ยังมี Vendor Name / Vendor No. ว่าง ${nv} รายการ — กรอกให้ครบก่อนแจกเป้า`, 7000); return; }
   if (!S.pool.length) { toast('ยังไม่มีรายการ'); return; }
   S.pool.forEach(it => Core.enrich(it, S.master));
-  S.result = Core.distribute(S.pool, Object.assign({}, S.cfg, { date: S.date, half: S.half }), S.roster, S.lastQueue, sslLastMap());
+  S.result = Core.distribute(S.pool, Object.assign({}, S.cfg, { date: S.date, half: S.half, prior: priorCounts() }), S.roster, S.lastQueue, sslLastMap());
   S.confirm = false; S.fRes = ''; S.qRes = ''; S.tab = 'result'; render(); window.scrollTo(0, 0);
 }
 async function commit() {
   const R = S.result; if (!R) return;
   const items = R.items.filter(x => x.status === 'assigned' || x.status === 'approver');
   toast('กำลังบันทึกลงรายการตรวจสอบประจำวัน...', 20000);
+  await saveSnap();
   const bad = await persistDaily(items);
   const nm = await learnRows(items.map(x => ({ pk: x.pk, mrp: x.mrp || '', ap: x.approver || '', typ: x.type || '', old: x.oldCode || '', halal: x.halal || '', ...(x.isNew ? {} : { a: x.pA.raw || '', d: x.pD.raw || '', f: x.pF.raw || '' }) })));
   const done = items.map(x => x.batch);
@@ -2039,7 +2116,7 @@ async function dlTotal() {
   [...R.items].filter(x => ord(x) < 4).sort((a, b) => ord(a) - ord(b)).forEach(x => {
     const carry = x.status === 'carry' || x.status === 'ssl';
     ws.addRow([x.build, x.batch, isoD(x.created), x.pA.raw, x.pD.raw, x.pF.raw, x.pk, x.oldCode, x.name, x.po, x.qty, x.pack, x.vname, x.vno,
-      x.halal, x.country, x.newTxt, x.urgent, x.lt, carry ? 'ค้าง' : x.app, carry ? '' : x.dim, carry ? '' : x.fun, x.approver, x.remark, x.mrp, isoD(S.date), S.half]);
+      x.halal, x.country, x.newTxt, x.urgent, x.lt, carry ? 'ค้าง' : x.app, carry ? '' : x.dim, carry ? '' : x.fun, x.approver, x.remark, x.mrp, isoD(x.nextSess ? x.nextSess.date : S.date), x.nextSess ? x.nextSess.half : S.half]);
   });
   [3, 26].forEach(c => { ws.getColumn(c).numFmt = 'dd/mm/yyyy'; ws.getColumn(c).alignment = { horizontal: 'right' }; });
   heads.forEach((h, i) => { ws.getColumn(i + 1).width = [8, 13, 12, 10, 10, 10, 14, 12, 38, 12, 9, 22, 26, 10, 8, 8, 7, 8, 8, 12, 12, 12, 12, 18, 7, 12, 8][i]; });
@@ -2071,6 +2148,7 @@ document.addEventListener('click', e => {
   else if (a === 'clearImport') { S.imp = null; S.mvOff = []; S.fileName = ''; S.impTab = 'keep'; COLF.im = {}; rebuildPool(); render(); toast('ล้างข้อมูลที่นำเข้าแล้ว (รายการค้างจากรอบก่อนยังอยู่)'); }
   else if (a === 'clearResult') { S.result = null; S.confirm = false; S.fRes = ''; COLF.rs = {}; render(); toast('ล้างผลการแจกแล้ว แจกใหม่ได้ที่แท็บ 2'); }
   else if (a === 'dlMissing') dlMissing();
+  else if (a === 'bkTotal' || a === 'bkAll' || a === 'bkMrp') bkAct(a);
   else if (a === 'dlMaster') dlMaster();
   else if (a === 'dlHandoff') exportHandoff();
   else if (a === 'gasPush') { if (confirm('ใช้ข้อมูลของเครื่องนี้ (ผู้ตรวจ เงื่อนไข ผู้ปล่อย) เขียนทับใน Google Sheet และเครื่องอื่นจะได้ตามนี้ ยืนยัน?')) { _gasReady = true; _gasLast = ''; queueGas(); toast('กำลังส่งขึ้นชีต…'); } }
@@ -2094,8 +2172,8 @@ document.addEventListener('click', e => {
   }
   else if (a === 'vOkAll') { S.pool.forEach(x => { x.vAuto = {}; }); render(); }
   else if (a === 'pmv') { const i = +d.i, j = i + +d.v; if (j < 0 || j >= S.roster.length) return; [S.roster[i], S.roster[j]] = [S.roster[j], S.roster[i]]; S.result = null; save(); render(); }
-  else if (a === 'sslSel') { const L = S.pool.filter(x => S.ckSel.has(x._id) && x.ssl && !p5(x)); if (!L.length) { toast('ในที่เลือกไม่มีรายการ SSL'); return; } L.forEach(x => { x.sslNow = d.v; }); S.ckSel.clear(); S.result = null; render(); toast(`SSL ${L.length} รายการ: ${d.v ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป'}`); }
-  else if (a === 'sslAll') { S.pool.filter(x => x.ssl && !p5(x)).forEach(x => { x.sslNow = d.v; }); S.result = null; render(); }
+  else if (a === 'sslSel') { const L = S.pool.filter(x => S.ckSel.has(x._id) && x.ssl && !x.sslDone && !p5(x)); if (!L.length) { toast('ในที่เลือกไม่มีรายการ SSL'); return; } L.forEach(x => { x.sslNow = d.v; }); S.ckSel.clear(); S.result = null; render(); toast(`SSL ${L.length} รายการ: ${d.v ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป'}`); }
+  else if (a === 'sslAll') { S.pool.filter(x => x.ssl && !x.sslDone && !p5(x)).forEach(x => { x.sslNow = d.v; }); S.result = null; render(); }
   else if (a === 'dlTotal') dlTotal();
   else if (a === 'askCommit') { S.confirm = true; $('#resTb').innerHTML = resToolbar(); }
   else if (a === 'cancelCommit') { S.confirm = false; $('#resTb').innerHTML = resToolbar(); }
@@ -2174,6 +2252,7 @@ document.addEventListener('change', e => {
     const it = S.pool[+d.i], f = d.f, v = t.value.trim();
     if (f === 'mrpManual') it.mrpManual = v === (it.mrpExport || '') ? '' : v;
     else if (f === 'newManual') it.newManual = v;
+    else if (f === 'forceApp') { it.forceApp = v; it.forceMode = v ? 'resv' : ''; it.forceTarget = ''; }
     else { it[f] = v; if (['vname', 'vno', 'country'].includes(f)) (it.vAuto = it.vAuto || {})[f] = false; }
     Core.enrich(it, S.master); S.result = null;
     if (['newManual', 'mrpManual', 'vname', 'vno', 'country'].includes(f)) { $('#ckBody').innerHTML = ckBody(); updCounts(); } else updRow(+d.i);
