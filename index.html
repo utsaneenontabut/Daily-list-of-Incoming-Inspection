@@ -44,6 +44,7 @@ h2{font-size:13.5px;letter-spacing:-.005em}
 .runbar{position:sticky;top:var(--toph,48px);z-index:8;background:var(--bg);display:flex;align-items:center;gap:12px;padding:8px 0;margin-bottom:10px;border-bottom:1px solid var(--line)}details.panel>summary{cursor:pointer;font-weight:600;font-size:15px}
 .busy{position:fixed;top:0;left:0;right:0;z-index:200;display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px;background:var(--accent);color:var(--accent-fg);font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.3)}
 .busy[hidden]{display:none}.busy .spin{width:18px;height:18px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:bsp .8s linear infinite}
+.busy .bar.det{animation:none;left:0;opacity:.9;height:5px;transition:width .15s}
 .busy .bar{position:absolute;left:0;bottom:0;height:3px;width:30%;background:currentColor;opacity:.6;animation:bbar 1.2s ease-in-out infinite}
 @keyframes bsp{to{transform:rotate(360deg)}}@keyframes bbar{0%{left:-30%}100%{left:100%}}
 @media (prefers-reduced-motion:reduce){.busy .spin,.busy .bar{animation:none}}
@@ -786,8 +787,16 @@ async function saveMaster(noShare) { try { await idb.set('master', S.master); } 
 let _busyN = 0;
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 async function busyMsg(msg) { const b = $('#busy'); if (!b) return; $('#busyTx').textContent = msg; b.hidden = false; await paint(); }
+async function* prog(arr) { for (let i = 0; i < arr.length; i++) { if (i % 4000 === 0) await pg(i, arr.length); yield arr[i]; } }
+async function busyPct(p, tx) {   // แถบความคืบหน้าแบบ % (ใช้ตอนอ่านไฟล์ / อัปเดตข้อมูลหลัก)
+  const b = $('#busy'); if (!b || !_busyN) return; b.hidden = false;
+  const bar = b.querySelector('.bar'); bar.classList.add('det'); bar.style.width = Math.min(100, Math.round(p)) + '%';
+  $('#busyTx').textContent = `${tx} ${Math.min(100, Math.round(p))}%`; await paint();
+}
+let _pgB = 40, _pgS = 50;
+const pg = (i, n) => busyPct(_pgB + _pgS * i / Math.max(1, n), 'กำลังอัปเดตข้อมูลหลัก');
 async function busyOn(msg) { _busyN++; await busyMsg(msg); }
-function busyOff() { _busyN = Math.max(0, _busyN - 1); if (!_busyN) { const b = $('#busy'); if (b) b.hidden = true; } }
+function busyOff() { _busyN = Math.max(0, _busyN - 1); if (!_busyN) { const b = $('#busy'); if (b) { b.hidden = true; const bar = b.querySelector('.bar'); bar.classList.remove('det'); bar.style.width = ''; } } }
 const withBusy = (msg, fn) => async (...a) => { await busyOn(msg); try { return await fn(...a); } finally { busyOff(); } };
 function toast(msg, ms = 4200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -834,13 +843,19 @@ function rebuildPool() {
 }
 
 /* ---------------- นำเข้าไฟล์ ---------------- */
-async function readSheets(file) { return XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true }); }
+async function readSheets(file) {
+  const buf = await new Promise((res, rej) => { const fr = new FileReader(); fr.onprogress = e => { if (e.lengthComputable) busyPct(e.loaded / e.total * 30, 'กำลังอ่านไฟล์'); }; fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsArrayBuffer(file); });
+  await busyPct(32, 'กำลังแปลงไฟล์ Excel (ขั้นตอนนี้อาจนิ่งสักครู่)');
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  await busyPct(40, 'กำลังอ่านข้อมูลในไฟล์'); return wb;
+}
 const aoaOf = (wb, name) => XLSX.utils.sheet_to_json(wb.Sheets[name || wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
 async function importExport(file) {
   try {
     const wb = await readSheets(file);
     const name = wb.SheetNames.includes('Data') ? 'Data' : wb.SheetNames[0];
-    const items = Core.parseExport(aoaOf(wb, name));
+    await busyPct(50, 'กำลังอ่านรายการ Export'); const items = Core.parseExport(aoaOf(wb, name));
+    await busyPct(75, 'กำลังกรองรายการซ้ำ');
     const known = new Set([...S.history, ...S.backlog.map(b => b.batch), ...S.daily.map(d => d.batch)]);
     const days = S.cfg.recheckDays == null ? 2 : S.cfg.recheckDays, cut = new Date(S.date + 'T00:00:00'); cut.setDate(cut.getDate() - days);
     const cutIso = `${cut.getFullYear()}-${String(cut.getMonth() + 1).padStart(2, '0')}-${String(cut.getDate()).padStart(2, '0')}`, recent = new Set(S.daily.filter(d => (d.date || '') >= cutIso).map(d => d.batch));
@@ -896,7 +911,7 @@ async function importMaster(kind, file) {
       const ix = nm => head.findIndex(h => h.startsWith(nm));
       const c = { b: ix('Batch'), pk: ix('PK code'), old: ix('Old code'), a: ix('Phased Appear'), d: ix('Phased Dimension'), f: ix('Phased Function'), h: ix('Halal'), mrp: ix('MRP'), ap: ix('Approved') };
       const set = new Set(S.history); let n = 0, nb = 0;
-      for (const r of aoa.slice(hi + 1)) {
+      for await (const r of prog(aoa.slice(hi + 1))) {
         const b = clean(r[c.b]); if (b && !set.has(b)) { set.add(b); nb++; }
         const pk = clean(r[c.pk]); if (!pk) continue;
         const o = clean(r[c.old]), h = clean(r[c.h]);
@@ -931,7 +946,7 @@ async function importMaster(kind, file) {
         else if (/^\w{3}\w{3}\d{6}$/.test(clean((aoa[1] || [])[0]))) { pkc = 0; old = 1; }
         if (pkc < 0 || (ap < 0 && old < 0 && mr < 0)) continue;
         diag.push(`${sn}: PK=${pkc + 1} App=${ap + 1 || '-'} Dim=${dm + 1 || '-'} Func=${fn + 1 || '-'} MRP=${mr + 1 || '-'}`);
-        for (const r of aoa.slice(start)) {
+        for await (const r of prog(aoa.slice(start))) {
           const pk = clean(r[pkc]); if (!pk) continue;
           const cur = m.pk[pk] || blank();
           if (ap >= 0 || dm >= 0 || fn >= 0) {
@@ -960,11 +975,11 @@ async function importMaster(kind, file) {
       const cCo = head.findIndex(h => /country|cntry|ประเทศ/.test(h));
       if (cNo < 0) throw new Error('ไม่พบคอลัมน์ Vendor No.');
       m.vendors = m.vendors || {}; let n = 0;
-      for (const r of aoa.slice(hi + 1)) { const no = clean(r[cNo]); if (!no) continue; m.vendors[no] = { vname: cName >= 0 ? clean(r[cName]) : '', country: cCo >= 0 ? clean(r[cCo]) : '' }; n++; }
+      for await (const r of prog(aoa.slice(hi + 1))) { const no = clean(r[cNo]); if (!no) continue; m.vendors[no] = { vname: cName >= 0 ? clean(r[cName]) : '', country: cCo >= 0 ? clean(r[cCo]) : '' }; n++; }
       msg = `Vendor ${n} ราย`;
     } else if (kind === 'halal') {
       const aoa = aoaOf(wb, wb.SheetNames.includes('Data') ? 'Data' : wb.SheetNames[0]); let n = 0, nO = 0;
-      for (const r of aoa.slice(1)) {
+      for await (const r of prog(aoa.slice(1))) {
         const pk = clean(r[0]); if (!pk) continue;
         const cur = m.pk[pk] || blank(); const h = clean(r[6]);
         cur[4] = (h && h !== '0') ? h.split('.')[0] : '';
@@ -978,7 +993,7 @@ async function importMaster(kind, file) {
       [...S.pool, ...S.backlog, ...(S.imp ? [...S.imp.keep, ...S.imp.dup, ...S.imp.pt] : [])].forEach(x => { delete x.pAm; delete x.pDm; delete x.pFm; });
     }
     if (kind !== 'handoff') (m.upAt = m.upAt || {})[kind] = Date.now();
-    await saveMaster(); save(); rebuildPool();
+    await busyPct(92, 'กำลังบันทึกข้อมูลหลัก'); await saveMaster(); await busyPct(97, 'กำลังบันทึกข้อมูลหลัก'); save(); rebuildPool();
     toast('นำเข้าแล้ว: ' + msg);
   } catch (e) { toast('นำเข้าไม่สำเร็จ: ' + e.message, 7000); }
   render();
