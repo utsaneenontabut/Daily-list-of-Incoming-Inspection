@@ -55,16 +55,17 @@ tbody tr:nth-child(even) td{background-image:linear-gradient(rgba(90,110,150,.08
 tbody tr:hover td{background-image:linear-gradient(rgba(59,91,219,.16),rgba(59,91,219,.16))}
 .btn.savebtn{background:#2b8a3e;border-color:#2b8a3e;color:#fff;font-weight:700;font-size:14px;padding:8px 18px;box-shadow:0 0 0 3px rgba(43,138,62,.25)}.btn.savebtn:hover{background:#237032}
 .stickbar{position:sticky;top:var(--toph,48px);z-index:9;background:var(--bg);padding:8px 0;margin:0 0 8px !important;border-bottom:1px solid var(--line)}
-.btn.dlbtn{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:600}.btn.dlbtn:hover{background:#d9480f}
-.stats.one{flex-wrap:nowrap;gap:5px;overflow-x:auto}.stats.one .stat{padding:4px 8px;gap:5px;font-size:11.5px;white-space:nowrap;flex:1 1 auto;justify-content:center}.stats.one .stat b{font-size:15px}
-.ver{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 7px;margin-right:6px}
 /* กล่องสถิติ: สีแยกชนิดชัดขึ้น */
 .stat{border-color:rgba(100,115,140,.55)}
 .stat.bad{background:var(--bad-soft);border-color:var(--bad)}.stat.bad span{color:var(--bad)}
 .stat.warn{background:var(--warn-soft);border-color:var(--warn)}.stat.warn span{color:var(--warn)}
 .stat.ok{background:var(--ok-soft);border-color:var(--ok)}
-.stat[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.stat[aria-pressed="true"] b,.stat[aria-pressed="true"] span{color:var(--accent-fg)}
+.stat[aria-pressed="true"]{background:var(--accent-soft) !important;border:2px solid var(--accent) !important;box-shadow:0 0 0 2px var(--accent-soft)}
+.stat[aria-pressed="true"] b,.stat[aria-pressed="true"] span{color:var(--fg) !important}
+.cp{border:0;background:none;color:var(--accent);cursor:pointer;font-size:12px;padding:0 0 0 4px;opacity:.7}.cp:hover{opacity:1}
+.btn.dlbtn{background:#e8590c;border-color:#e8590c;color:#fff;font-weight:600}.btn.dlbtn:hover{background:#d9480f}
+.stats.one{flex-wrap:nowrap;gap:5px;overflow-x:auto}.stats.one .stat{padding:4px 8px;gap:5px;font-size:11.5px;white-space:nowrap;flex:1 1 auto;justify-content:center}.stats.one .stat b{font-size:15px}
+.ver{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 7px;margin-right:6px}
 .step .no{font-weight:700;color:var(--accent)}
 .gU{background-color:rgba(240,160,40,.17)}.gO{background-color:rgba(80,130,255,.15)}.gS{background-color:rgba(50,170,100,.16)}
 th.gU{border-bottom-color:#e8890c}th.gO{border-bottom-color:#3b5bdb}th.gS{border-bottom-color:#2b8a3e}
@@ -1098,10 +1099,11 @@ const gridHead = (key, cols) => {
     return `<th class="${fzCls(c).trim()}"${fzSty(c)}><input type="text" data-cf="${key}|${c.k}" value="${esc(cur)}" ${many ? '' : `list="${id}"`} autocomplete="off" placeholder="${many ? 'พิมพ์เพื่อกรอง' : 'เลือก/พิมพ์'}" aria-label="กรอง ${esc(c.h)}">${many ? '' : `<datalist id="${id}">${vals.map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>`}</th>`;
   }).join('')}</tr>`;
 };
+const cpBtn = (c, it) => (c.k === 'pk' && c.v(it) ? `<button class="cp" data-copy="${esc(c.v(it))}" title="คัดลอก ${esc(c.v(it))}" aria-label="คัดลอก PK code">⧉</button>` : '');
 const gridRow = (cols, it, i) => cols.map(c => {
-  if (c.fz) return `<td class="${((c.cls || '') + ' fz' + (c._last ? ' lastfz' : '') + (c.tc ? ' ' + c.tc(it) : '')).trim()}"${fzSty(c)}>${c.ri ? c.ri(it, i) : esc(c.v(it))}</td>`;
+  if (c.fz) return `<td class="${((c.cls || '') + ' fz' + (c._last ? ' lastfz' : '') + (c.tc ? ' ' + c.tc(it) : '')).trim()}"${fzSty(c)}>${c.ri ? c.ri(it, i) : esc(c.v(it)) + cpBtn(c, it)}</td>`;
   if (c.r) return c.r(it, i);
-  return `<td class="${((c.cls || '') + (c.tc ? ' ' + c.tc(it) : '')).trim()}">${c.ri ? c.ri(it, i) : esc(c.v(it))}</td>`;
+  return `<td class="${((c.cls || '') + (c.tc ? ' ' + c.tc(it) : '')).trim()}">${c.ri ? c.ri(it, i) : esc(c.v(it)) + cpBtn(c, it)}</td>`;
 }).join('');
 
 /* ---------------- 1 นำเข้า ---------------- */
@@ -1338,14 +1340,14 @@ function vPeople() {
     </div></div>
     <div class="row" style="margin-top:12px;gap:8px 28px">
       <label class="chk"><input type="checkbox" id="c_countP5ToCap" ${c.countP5ToCap ? 'checked' : ''}><span>นับเป้า Phase 5 ทั้ง 3 part ที่ผู้ปล่อยรับเอง รวมในโควตา Appearance</span></label>
-      <label class="chk"><input type="checkbox" id="c_dfBlank" ${c.dfBlank ? 'checked' : ''}><span>เว้นว่าง Dimension / Function ไว้ก่อน (ไม่แจกตอนนี้ · ไปเลือกที่หน้าผลการแจกภายหลัง)</span></label>
+      <label class="chk"><input type="checkbox" id="c_dfBlank" ${c.dfBlank ? 'checked' : ''}><span>เว้นว่าง Dimension / Function ไว้ก่อน (ผู้ตรวจแบ่งเอง)</span></label>
       <label class="chk"><input type="checkbox" id="c_dfSkip5" ${c.dfSkip5 ? 'checked' : ''}><span>Dim/Func ที่ Phase 5 (ไม่ใช่ 5 ทั้ง 3 part) ใส่ "-" ไม่แจก</span></label>
     </div></div></details>
   <details class="panel" data-fold="ppl" ${fo('ppl')}><summary>ผู้ตรวจรอบนี้</summary>
     <div class="note" id="dfNote" ${dfm.length ? '' : 'hidden'}>${dfm.length ? esc(dfNoteText(dfm)) : ''}</div>
     <div class="row" style="margin-bottom:8px"><span class="sp"></span>
       <button class="btn sm" data-act="allPresent">ทุกคนมา</button><button class="btn sm" data-act="nonePresent">ล้างทั้งหมด</button></div>
-    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>(Primary)</th><th>Function<br>(Secondary)</th><th>รับ เร่ง<br>รอบนี้</th><th>เร่งล่าสุด</th><th>รับ OMI<br>รอบนี้</th><th>OMI ล่าสุด</th><th>รับ SSL<br>รอบนี้</th><th>SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
+    <div class="tw free"><table><thead><tr><th>ชื่อ</th><th>มา</th><th>โควตาตรวจสอบ<br>Appearance</th><th>Dimension</th><th>Function<br>(Primary)</th><th>Function<br>(Secondary)</th><th class="gU">รับ เร่ง<br>รอบนี้</th><th class="gU">เร่งล่าสุด</th><th class="gO">รับ OMI<br>รอบนี้</th><th class="gO">OMI ล่าสุด</th><th class="gS">รับ SSL<br>รอบนี้</th><th class="gS">SSL ล่าสุด</th><th>Delete</th></tr></thead><tbody>
     ${r.map((p, i) => `<tr>
       <td style="white-space:nowrap"><button class="btn sm" data-act="pmv" data-i="${i}" data-v="-1" ${i ? '' : 'disabled'} aria-label="เลื่อนขึ้น" title="เลื่อนขึ้น">▲</button><button class="btn sm" data-act="pmv" data-i="${i}" data-v="1" ${i < r.length - 1 ? '' : 'disabled'} aria-label="เลื่อนลง" title="เลื่อนลง">▼</button> <b>${esc(p.name)}</b></td>
       <td><input type="checkbox" data-r="${i}" data-k="present" ${p.present ? 'checked' : ''} aria-label="${esc(p.name)} มา"></td>
@@ -1353,12 +1355,12 @@ function vPeople() {
       <td><input type="checkbox" data-r="${i}" data-k="df.dim" ${p.df.dim ? 'checked' : ''} aria-label="${esc(p.name)} Dimension"></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.fun1" ${p.df.fun1 ? 'checked' : ''} aria-label="${esc(p.name)} Function (Primary)"></td>
       <td><input type="checkbox" data-r="${i}" data-k="df.fun2" ${p.df.fun2 ? 'checked' : ''} aria-label="${esc(p.name)} Function (Secondary)"></td>
-      <td><input type="checkbox" data-r="${i}" data-k="urgPick" ${p.urgPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับเร่งรอบนี้"></td>
-      <td class="small">${esc(sslLastTxt(p.name, 'เร่ง')) || '<span class="muted">-</span>'}</td>
-      <td><input type="checkbox" data-r="${i}" data-k="omiPick" ${p.omiPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ OMI รอบนี้"></td>
-      <td class="small">${esc(sslLastTxt(p.name, 'OMI')) || '<span class="muted">-</span>'}</td>
-      <td><input type="checkbox" data-r="${i}" data-k="sslPick" ${p.sslPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ SSL รอบนี้"></td>
-      <td class="small" title="จำนวนรอบที่เคยได้ SSL ${sslRounds(p.name)}">${esc(sslLastTxt(p.name)) || '<span class="muted">ยังไม่เคย</span>'}</td>
+      <td class="gU"><input type="checkbox" data-r="${i}" data-k="urgPick" ${p.urgPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับเร่งรอบนี้"></td>
+      <td class="small gU">${esc(sslLastTxt(p.name, 'เร่ง')) || '<span class="muted">-</span>'}</td>
+      <td class="gO"><input type="checkbox" data-r="${i}" data-k="omiPick" ${p.omiPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ OMI รอบนี้"></td>
+      <td class="small gO">${esc(sslLastTxt(p.name, 'OMI')) || '<span class="muted">-</span>'}</td>
+      <td class="gS"><input type="checkbox" data-r="${i}" data-k="sslPick" ${p.sslPick ? 'checked' : ''} ${p.app ? '' : 'disabled'} aria-label="${esc(p.name)} รับ SSL รอบนี้"></td>
+      <td class="small gS" title="จำนวนรอบที่เคยได้ SSL ${sslRounds(p.name)}">${esc(sslLastTxt(p.name)) || '<span class="muted">ยังไม่เคย</span>'}</td>
       <td><button class="btn sm danger" data-rm="${i}" aria-label="ลบ ${esc(p.name)}">ลบ</button></td></tr>`).join('')}
     </tbody></table></div>
     <div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="เพิ่มชื่อผู้ตรวจ" aria-label="ชื่อผู้ตรวจใหม่"><button class="btn" data-act="addPerson">เพิ่ม</button></div>
@@ -1652,6 +1654,12 @@ const dyCols = layoutFz([
   dc('ap', 'Approved ผู้ปล่อย', r => r.approver), dyTxtCol('remark', 'Remark', 150), dc('mrp', 'MRP', r => r.mrp, 'mono'),
   Object.assign(dc('del', '', () => ''), { nf: true, r: r => `<td><button class="btn sm danger" data-act="dyDel" data-id="${esc(r.id)}" aria-label="ลบ ${esc(r.batch)}">ลบ</button></td>` })]);
 dyCols.fzKey = 'fzDy'; dyCols.fzOrd = ['month', 'date', 'half', 'batch', 'created', 'pk', 'name']; dyCols.fzDef = 'batch'; layoutFz(dyCols, true);
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.cp[data-copy]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+  const v = b.dataset.copy, ok = () => { b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 900); };
+  const fb = () => { const ta = document.createElement('textarea'); ta.value = v; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (x) { toast('คัดลอกไม่ได้'); } ta.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(ok, fb); else fb();
+}, true);
 document.addEventListener('toggle', e => { const t = e.target; if (t.dataset && t.dataset.fold) { S.fold = S.fold || {}; S.fold[t.dataset.fold] = t.open; uiSave(); } }, true);
 const dyList = () => {
   const key = r => r.date + (r.half === 'บ่าย' ? '1' : '0'), dir = S.dySort === 'asc' ? 1 : -1;
@@ -2131,7 +2139,7 @@ async function dlTotal() {
   [...R.items].filter(x => ord(x) < 4).sort((a, b) => ord(a) - ord(b)).forEach(x => {
     const carry = x.status === 'carry' || x.status === 'ssl';
     ws.addRow([x.build, x.batch, isoD(x.created), x.pA.raw, x.pD.raw, x.pF.raw, x.pk, x.oldCode, x.name, x.po, x.qty, x.pack, x.vname, x.vno,
-      x.halal, x.country, x.newTxt, x.urgent, x.lt, carry ? 'ค้าง' : x.app, carry ? '' : x.dim, carry ? '' : x.fun, x.approver, x.remark, x.mrp, isoD(x.nextSess ? x.nextSess.date : S.date), x.nextSess ? x.nextSess.half : S.half]);
+      x.halal, x.country, x.newTxt, x.urgent, x.lt, carry ? 'ค้าง' : x.app, carry || S.cfg.dfBlank ? '' : x.dim, carry || S.cfg.dfBlank ? '' : x.fun, x.approver, x.remark, x.mrp, isoD(x.nextSess ? x.nextSess.date : S.date), x.nextSess ? x.nextSess.half : S.half]);
   });
   [3, 26].forEach(c => { ws.getColumn(c).numFmt = 'dd/mm/yyyy'; ws.getColumn(c).alignment = { horizontal: 'right' }; });
   heads.forEach((h, i) => { ws.getColumn(i + 1).width = [8, 13, 12, 10, 10, 10, 14, 12, 38, 12, 9, 22, 26, 10, 8, 8, 7, 8, 8, 12, 12, 12, 12, 18, 7, 12, 8][i]; });
