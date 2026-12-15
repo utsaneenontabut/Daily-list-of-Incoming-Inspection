@@ -70,6 +70,13 @@ tbody tr:hover td{background-image:linear-gradient(rgba(59,91,219,.16),rgba(59,9
 .gU{background-color:rgba(240,160,40,.17)}.gO{background-color:rgba(80,130,255,.15)}.gS{background-color:rgba(50,170,100,.16)}
 th.gU{border-bottom-color:#e8890c}th.gO{border-bottom-color:#3b5bdb}th.gS{border-bottom-color:#2b8a3e}
 .upat{display:block;margin-top:3px;font-size:11px;color:var(--accent,#3b5bdb)}
+
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--rowhl:#d9e5ff}}
+:root[data-theme="light"]{--rowhl:#d9e5ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--rowhl:#2f3f6b}}
+:root[data-theme="dark"]{--rowhl:#2f3f6b}
+tbody tr:hover>td:not(.miss):not(.auto),tbody tr:focus-within>td:not(.miss):not(.auto){background:var(--rowhl) !important}
+tbody tr:hover,tbody tr:focus-within{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 </style></head><body>
 <title>Daily list of Incoming Inspection</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -541,6 +548,9 @@ const Core = (() => {
         };
     const isPrio = it => isUrgent(it) || isOmi(it) || isElf(it);
     const plain = cands.filter(it => !forced.includes(it) && !it.ssl);
+    // 0) รายการที่ "จองผู้ตรวจ" ไว้: ลงชื่อก่อน และนับรวมในยอดต่อคนเพื่อให้รายการอื่นเฉลี่ยตามจริง
+    const resv = forced.filter(it => !it.forceTarget && it.forceMode === 'resv' && appPeople.some(p => p.name === it.forceApp));
+    resv.forEach(it => { const p = appPeople.find(x => x.name === it.forceApp); give(p, it); it.flags.push('จองไว้'); });
     if (n) plain.filter(isPrio).forEach(placeOne);          // 1) เร่ง / OMI / ELF ก่อน
     // ---- SSL: แจกให้ผู้ตรวจที่ผู้แจกเลือก (หลายคนได้) กระจายเท่าๆ กัน · ไม่ได้เลือก = เลือกคนที่ไม่ได้ SSL นานที่สุดให้ ----
     let newLastSsl = lastSsl && typeof lastSsl === 'string' ? lastSsl : '';
@@ -569,6 +579,7 @@ const Core = (() => {
     if (!n && cands.length) warnings.push('ไม่มีผู้ตรวจ Appearance ที่มาในรอบนี้ ทุกรายการจึงค้าง');
 
     for (const it of forced) {
+      if (resv.includes(it)) continue;
       let p = null;
       if (it.forceTarget) {
         const v = items.find(x => x.batch === it.forceTarget && x.status === 'assigned' && !isUrgent(x) && !isElf(x));
@@ -1099,7 +1110,9 @@ const gridHead = (key, cols) => {
     return `<th class="${fzCls(c).trim()}"${fzSty(c)}><input type="text" data-cf="${key}|${c.k}" value="${esc(cur)}" ${many ? '' : `list="${id}"`} autocomplete="off" placeholder="${many ? 'พิมพ์เพื่อกรอง' : 'เลือก/พิมพ์'}" aria-label="กรอง ${esc(c.h)}">${many ? '' : `<datalist id="${id}">${vals.map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>`}</th>`;
   }).join('')}</tr>`;
 };
-const cpBtn = (c, it) => (c.k === 'pk' && c.v(it) ? `<button class="cp" data-copy="${esc(c.v(it))}" title="คัดลอก ${esc(c.v(it))}" aria-label="คัดลอก PK code">⧉</button>` : '');
+const CPK = ['pk', 'batch', 'old', 'name', 'po', 'vname', 'vno'];
+const cpBtn = (c, it) => (CPK.includes(c.k) && c.v(it) ? `<button class="cp" data-copy="${esc(c.v(it))}" title="คัดลอก ${esc(c.h)}: ${esc(c.v(it))}" aria-label="คัดลอก ${esc(c.h)}">⧉</button>` : '');
+const cpv = (k, x) => (k === 'country' || !x[k] ? '' : `<button class="cp" data-copy="${esc(x[k])}" title="คัดลอก ${esc(x[k])}" aria-label="คัดลอก ${k}">⧉</button>`);
 const gridRow = (cols, it, i) => cols.map(c => {
   if (c.fz) return `<td class="${((c.cls || '') + ' fz' + (c._last ? ' lastfz' : '') + (c.tc ? ' ' + c.tc(it) : '')).trim()}"${fzSty(c)}>${c.ri ? c.ri(it, i) : esc(c.v(it)) + cpBtn(c, it)}</td>`;
   if (c.r) return c.r(it, i);
@@ -1107,7 +1120,7 @@ const gridRow = (cols, it, i) => cols.map(c => {
 }).join('');
 
 /* ---------------- 1 นำเข้า ---------------- */
-const vimCol = k => mk(k, { r: x => { const a = x.vAuto && x.vAuto[k], em = !String(x[k] || '').trim(); return `<td class="${a ? 'auto' : em ? 'miss' : ''}" ${a ? 'title="ดึงจากประวัติอัตโนมัติ — ตรวจสอบความถูกต้อง"' : ''}><input type="text" data-vim="${esc(x.batch)}" data-f="${k}" value="${esc(x[k])}" style="width:${k === 'vname' ? 150 : k === 'vno' ? 76 : 48}px" aria-label="${k} ${esc(x.batch)}"></td>`; } });
+const vimCol = k => mk(k, { r: x => { const a = x.vAuto && x.vAuto[k], em = !String(x[k] || '').trim(); return `<td class="${a ? 'auto' : em ? 'miss' : ''}" ${a ? 'title="ดึงจากประวัติอัตโนมัติ — ตรวจสอบความถูกต้อง"' : ''}><input type="text" data-vim="${esc(x.batch)}" data-f="${k}" value="${esc(x[k])}" style="width:${k === 'vname' ? 150 : k === 'vno' ? 76 : 48}px" aria-label="${k} ${esc(x.batch)}">${cpv(k, x)}</td>`; } });
 const imCols = layoutFz([...FZ5(), ...['po', 'qty', 'pack', 'vname', 'vno', 'country', 'lt', 'mrp'].map(k => (['vname', 'vno', 'country'].includes(k) ? vimCol(k) : mk(k)))], true);
 const vendorWarn = () => { const i = S.imp; if (!i) return ''; const n = i.keep.filter(mvOk).filter(x => !String(x.vname || '').trim() || !String(x.vno || '').trim() || !String(x.country || '').trim()).length; return n ? `<div class="note bad" style="margin-top:14px">Vendor ว่าง ${n} รายการ — กรอกเองในช่องสีแดงของตาราง หรือนำเข้าไฟล์ Vendor ที่หน้า "ข้อมูลหลัก" (ต้องไม่ว่างก่อนแจกเป้า)</div>` : ''; };
 function imList() {
@@ -1177,7 +1190,7 @@ const qfBar = () => {
   const sel = (k, label, opts) => `<label>${label}<select data-qf="${k}" aria-label="กรอง ${label}"><option value="">ทั้งหมด</option>${opts.map(o => `<option ${q[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
   return `<div class="qf"><b style="font-size:11px">กรองด่วน</b>${sel('mrp', 'MRP', ['มี MRP', 'ไม่มี MRP', 'ไม่ตรง Master'])}${sel('new', 'New', ['New', 'ไม่ใช่ New'])}${sel('ssl', 'SSL', ['SSL ทั้งหมด', 'SSL ตรวจรอบนี้', 'SSL ยกไป', 'ไม่ใช่ SSL'])}${sel('p5', 'Phase 5', ['Phase 5', 'ไม่ใช่ Phase 5'])}${sel('urg', 'เร่ง', ['เร่ง', 'ไม่เร่ง'])}<button class="btn sm" data-act="qfClear">ล้างตัวกรอง</button></div>`;
 };
-const vcol = (k, w) => mk(k, { r: (x, i) => { const a = x.vAuto && x.vAuto[k]; return `<td class="${a ? 'auto' : (x[k] ? '' : 'miss')}" ${a ? 'title="ดึงจากประวัติอัตโนมัติ — ตรวจสอบความถูกต้อง"' : ''}><input type="text" data-i="${i}" data-f="${k}" value="${esc(x[k])}" style="width:${w}px" aria-label="${k} ${esc(x.batch)}"></td>`; } });
+const vcol = (k, w) => mk(k, { r: (x, i) => { const a = x.vAuto && x.vAuto[k]; return `<td class="${a ? 'auto' : (x[k] ? '' : 'miss')}" ${a ? 'title="ดึงจากประวัติอัตโนมัติ — ตรวจสอบความถูกต้อง"' : ''}><input type="text" data-i="${i}" data-f="${k}" value="${esc(x[k])}" style="width:${w}px" aria-label="${k} ${esc(x.batch)}">${cpv(k, x)}</td>`; } });
 const ckCols = layoutFz([{ k: 'ksel', h: '', v: () => '', nf: true, fz: true, fw: 36, ri: x => `<input type="checkbox" data-ksel="${esc(x._id)}" ${S.ckSel.has(x._id) ? 'checked' : ''} aria-label="เลือก ${esc(x.batch)}">` }, ...FZ5(), mk('po'), mk('qty'), mk('pack'), vcol('vname', 160), vcol('vno', 80), vcol('country', 50), mk('lt'), mk('build'),
   mk('mrp', { r: (x, i) => `<td id="mt${i}" class="${x.mrp ? '' : 'miss'}"><input type="text" data-i="${i}" data-f="mrpManual" value="${esc(x.mrp)}" style="width:68px" aria-label="MRP ${esc(x.batch)}"></td>` }),
   mk('approver', { r: (x, i) => `<td id="at${i}" class="${x.approver ? '' : 'miss'}">${esc(x.approver) || '<span class="muted">ไม่พบ</span>'}</td>` }),
@@ -1393,6 +1406,7 @@ function personTable(list) {
   const head = `<tr>${rsCols.map(c => `<th class="${fzCls(c).trim()}"${fzSty(c)}>${esc(c.h)}</th>`).join('')}</tr>`;
   return `<div class="tw" style="max-height:none;overflow-x:auto"><table><thead>${head}</thead><tbody>${L.map(x => `<tr>${gridRow(rsCols, x, ix(x))}</tr>`).join('')}</tbody></table></div>`;
 }
+const cpx = v => (v ? `<button class="cp" data-copy="${esc(v)}" title="คัดลอก ${esc(v)}" aria-label="คัดลอก">⧉</button>` : '');
 function personItems(list, role) {
   if (role !== 'nd') return personTable(list);
 
@@ -1402,8 +1416,8 @@ function personItems(list, role) {
   if (nd) head.push('วันที่ตรวจ', 'แจกเพิ่ม / สลับ');
   const row = x => {
     const idx = R.indexOf(x);
-    return `<tr><td>${resTag(x)}</td><td class="mono">${esc(x.batch)}</td><td class="mono">${esc(x.pk)}</td><td class="mono">${esc(x.oldCode || '')}</td><td class="nm">${esc(x.name)}</td><td>${esc(x.type)}</td><td class="mono">${esc(x.qty)}</td>
-      <td>${esc(x.vname)}<div class="muted small mono">${esc(x.vno)}</div></td><td class="mono">${esc(x.mrp)}</td><td class="mono">${esc(x.pA.raw || '-')}/${esc(x.pD.raw || '-')}/${esc(x.pF.raw || '-')}</td><td>${flagsOf(x)}</td>
+    return `<tr><td>${resTag(x)}</td><td class="mono">${esc(x.batch)}${cpx(x.batch)}</td><td class="mono">${esc(x.pk)}${cpx(x.pk)}</td><td class="mono">${esc(x.oldCode || '')}${cpx(x.oldCode)}</td><td class="nm">${esc(x.name)}${cpx(x.name)}</td><td>${esc(x.type)}</td><td class="mono">${esc(x.qty)}</td>
+      <td>${esc(x.vname)}${cpx(x.vname)}<div class="muted small mono">${esc(x.vno)}${cpx(x.vno)}</div></td><td class="mono">${esc(x.mrp)}</td><td class="mono">${esc(x.pA.raw || '-')}/${esc(x.pD.raw || '-')}/${esc(x.pF.raw || '-')}</td><td>${flagsOf(x)}</td>
       ${nd ? `<td class="mono">${esc(x.app || '-')}</td><td class="mono">${esc(x.dim || '-')}</td><td class="mono">${esc(x.fun || '-')}</td>` : ['app', 'dim', 'fun'].map(f => rsSel(f, '').r(x, idx)).join('')}<td>${rmkInp(x, idx)}</td>${nd ? `<td>${esc(sdText(x))}</td>${rsSel('app', '').r(x, idx)}` : ''}</tr>`;
   };
   return `<div class="tw" style="max-height:none;overflow-x:auto"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
@@ -1656,7 +1670,7 @@ const dyCols = layoutFz([
 dyCols.fzKey = 'fzDy'; dyCols.fzOrd = ['month', 'date', 'half', 'batch', 'created', 'pk', 'name']; dyCols.fzDef = 'batch'; layoutFz(dyCols, true);
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('.cp[data-copy]'); if (!b) return; e.preventDefault(); e.stopPropagation();
-  const v = b.dataset.copy, ok = () => { b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 900); };
+  const inp = b.closest('td') && b.closest('td').querySelector('input[type="text"]'), v = inp ? inp.value : b.dataset.copy, ok = () => { b.textContent = '✓'; setTimeout(() => { b.textContent = '⧉'; }, 900); };
   const fb = () => { const ta = document.createElement('textarea'); ta.value = v; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (x) { toast('คัดลอกไม่ได้'); } ta.remove(); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(ok, fb); else fb();
 }, true);
