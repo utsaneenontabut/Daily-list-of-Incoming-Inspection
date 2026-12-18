@@ -439,6 +439,7 @@ const Core = (() => {
     // ล้างผลเดิม
     for (const it of items) {
       if (it._sslCarried) { it.sslDone = false; it.notBefore = ''; if (/^SSL ยกไป/.test(it.remark || '')) it.remark = ''; it._sslCarried = false; }
+      if (it._dfRemark) { if (it.remark === it._dfRemark) it.remark = ''; it._dfRemark = ''; }
       it.app = ''; it.dim = ''; it.fun = ''; it.status = ''; it.flags = [];
     }
     const held = items.filter(it => it.notBefore && it.notBefore > key);
@@ -453,6 +454,14 @@ const Core = (() => {
 
     const cands = [];
     for (const it of pool) {
+      if (it.defer) { // ผู้ใช้เลือก "ยกไปรอบถัดไป" เอง (ใช้ได้ทุกรายการ รวม SSL ที่ถึงรอบแล้ว / Phase 5)
+        if (it.ssl && !it.sslDone) { it.sslDone = true; it._sslCarried = true; it.notBefore = nxtKey; }
+        it.status = it.ssl ? 'ssl' : 'carry';
+        const rm = `ยกไป${nxt.half}${dm(nxt.date)}`;
+        if (!it.remark || /^(ค้าง|ยกไป)/.test(it.remark)) { it.remark = rm; it._dfRemark = rm; }
+        it.flags.push('เลือกยกไปรอบถัดไป');
+        continue;
+      }
       const allFive = it.recheck301 || it.noInsp || !it.isNew && it.pA.n === 5 && it.pD.n === 5 && it.pF.n === 5;
       if (allFive) {
         it.status = 'approver';
@@ -1168,6 +1177,7 @@ function vImport() {
 const CK = { noType: x => !x.type, noMrp: x => !x.mrp, noAp: x => x.mrp && !x.approver, noPh: x => !((S.master.pk[x.pk] || [])[5]), isNew: x => x.isNew, urgent: x => !!x.urgent, ssl: x => x.ssl, mrpDiff: x => { const m = (S.master.pk[x.pk] || [])[5], n = x.mrpManual || x.mrpExport; return !!(m && n && m !== n); }, vAuto: x => !!(x.vAuto && Object.values(x.vAuto).some(Boolean)),
   p5: x => p5(x),
   noInsp: x => !!x.noInsp,
+  defer: x => !!x.defer,
   p5a: x => !x.isNew && x.pA.n === 5,
   vendorX: x => !String(x.vname || '').trim() || !String(x.vno || '').trim() || !!(x.vAuto && Object.values(x.vAuto).some(Boolean)),
   mrpX: x => !x.mrp || CK.mrpDiff(x) || CK.noPh(x),
@@ -1202,7 +1212,8 @@ const ckCols = layoutFz([{ k: 'ksel', h: '', v: () => '', nf: true, fz: true, fw
   mk('tag', { r: (x, i) => `<td id="fl${i}">${flagsOf(x)}</td>` }),
   { k: 'resv', h: 'จองผู้ตรวจ (Appearance)', v: x => x.forceApp || '', r: (x, i) => `<td><select data-i="${i}" data-f="forceApp" aria-label="จองผู้ตรวจ ${esc(x.batch)}"><option value="">-</option>${S.roster.filter(p => p.app).map(p => `<option ${x.forceApp === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></td>` },
   { k: 'noinsp', h: 'ตรวจ / ไม่ตรวจ', v: x => (x.noInsp ? 'ไม่ตรวจ' : 'ตรวจ'), r: (x, i) => `<td class="${x.noInsp && !x.approver ? 'miss' : ''}"><select data-i="${i}" data-f="noInsp" aria-label="ตรวจ / ไม่ตรวจ ${esc(x.batch)}"><option value="" ${x.noInsp ? '' : 'selected'}>ตรวจ</option><option value="1" ${x.noInsp ? 'selected' : ''}>ไม่ตรวจ</option></select>${x.noInsp ? `<div class="small muted">Appearance = ${esc(x.approver) || 'ไม่พบผู้ปล่อย'}</div>` : ''}</td>` },
-  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((p5(x) || x.sslDone || x.sslNow === 'now') ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">วางเป้า SSL แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
+  { k: 'defer', h: 'ตรวจรอบนี้ / ยกไปรอบถัดไป', v: x => (x.defer ? 'ยกไปรอบถัดไป' : 'ตรวจรอบนี้'), r: (x, i) => `<td class="${x.defer ? 'gU' : ''}"><select data-i="${i}" data-f="defer" aria-label="ตรวจรอบนี้ / ยกไปรอบถัดไป ${esc(x.batch)}"><option value="" ${x.defer ? '' : 'selected'}>ตรวจรอบนี้</option><option value="1" ${x.defer ? 'selected' : ''}>ยกไปรอบถัดไป</option></select></td>` },
+  { k: 'sslc', h: 'SSL', v: x => (x.ssl ? ((!x.defer && (p5(x) || x.sslDone || x.sslNow === 'now')) ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป') : ''), r: (x, i) => (x.ssl && x.defer ? '<td><span class="tag warn">ยกไปรอบถัดไป</span> <span class="muted small">(เลือกเอง)</span></td>' : x.ssl && p5(x) ? '<td class="muted">ตรวจรอบนี้ (Phase 5 อัตโนมัติ)</td>' : x.ssl && x.sslDone ? '<td><span class="tag">วางเป้า SSL แล้ว</span> <span class="muted small">ตรวจรอบนี้</span></td>' : x.ssl ? `<td><span class="tag new">SSL ใหม่</span> <select data-i="${i}" data-f="sslNow" aria-label="SSL ${esc(x.batch)}"><option value="" ${x.sslNow === 'now' ? '' : 'selected'}>ยกไปรอบถัดไป</option><option value="now" ${x.sslNow === 'now' ? 'selected' : ''}>ตรวจรอบนี้</option></select></td>` : '<td class="muted">-</td>') },
   mk('urgent', { r: (x, i) => inp(i, 'urgent', x.urgent, 76) }), mk('remark', { r: (x, i) => inp(i, 'remark', x.remark, 170) })], true);
 function ckBody() {
   const f = CK[S.fCheck], spec = filterSpec('ck', ckCols, S.pool);
@@ -1227,14 +1238,15 @@ function vCheck() {
       <div class="step"><span class="no">ขั้น 7</span>${stat('urgent', 'เร่ง', n.urgent, c)}</div>
       <div class="step"><span class="no">&nbsp;</span>${stat('noAp', 'MRP ไม่มีผู้ปล่อย', n.noAp, c, 'bad')}</div>
       <div class="step"><span class="no">&nbsp;</span>${stat('phChg', 'Phase ที่แก้ไข', n.phChg, c, 'warn')}</div>
+      <div class="step"><span class="no">&nbsp;</span>${stat('defer', 'ยกไปรอบถัดไป (เลือกเอง)', n.defer, c, 'warn')}
     </div>
     <span class="sp"></span>
     <button class="btn primary" data-go="people">เลือกผู้ตรวจ →</button>
   </div>
   <div class="selbar"><span class="muted small">เลือกแล้ว <b id="ksn">${S.ckSel.size}</b></span>
     <button class="btn sm" data-act="ksAll">เลือกทั้งหมดที่แสดง</button><button class="btn sm" data-act="ksNone">ล้าง</button>
-    <span class="sdiv"></span><span class="muted small">SSL ที่เลือก</span>
-    <button class="btn sm" data-act="sslSel" data-v="now" data-ns ${S.ckSel.size ? '' : 'disabled'}>ตรวจรอบนี้</button><button class="btn sm" data-act="sslSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>ยกไปรอบถัดไป</button>
+    <span class="sdiv"></span><span class="muted small">ที่เลือก (ทุกประเภท · SSL ด้วย)</span>
+    <button class="btn sm" data-act="deferSel" data-v="" data-ns ${S.ckSel.size ? '' : 'disabled'}>ตรวจรอบนี้</button><button class="btn sm" data-act="deferSel" data-v="1" data-ns ${S.ckSel.size ? '' : 'disabled'}>ยกไปรอบถัดไป</button>
     ${S.fCheck === 'p5a' ? `<span class="sdiv"></span><button class="btn sm primary" data-act="p5Confirm" data-ns id="p5btn" ${S.ckSel.size ? '' : 'disabled'}>ยืนยัน Phase 5 ทั้ง 3 part</button>` : ''}
     ${nSslNew ? `<span class="sdiv"></span><span class="muted small">SSL ใหม่ทั้งหมด (${nSslNew})</span><button class="btn sm" data-act="sslAll" data-v="now">ตรวจรอบนี้</button><button class="btn sm" data-act="sslAll" data-v="">ยกไปรอบถัดไป</button>` : ''}
     <span class="sp"></span><button class="btn sm dlbtn" data-act="dlMissing" title="ไฟล์สำหรับนำไปอัปเดตฐานข้อมูลต้นทาง">⬇ Export รายการ PK ไม่มี MRP / Phase ที่เปลี่ยน</button></div>
@@ -1432,7 +1444,7 @@ function resToolbar() {
   names.splice(0, names.length, ...rankNames(names, has));
   const who = names.includes(S.resPerson) ? S.resPerson : names[0];
   return `<div class="toolbar">
-    <div class="stats">${stat('all', 'ทั้งหมดในรอบ', R.items.length, c)}${stat('inNow', 'ตรวจรอบนี้', n.inNow, c, 'ok')}${stat('assigned', '↳ แจกให้ผู้ตรวจ', n.assigned, c, 'ok')}${stat('approver', '↳ ผู้ปล่อยรับเอง (Phase 5)', n.approver, c)}${stat('out', 'ไม่ตรวจรอบนี้', n.out, c, 'warn')}${stat('ssl', '↳ SSL ยกไปรอบถัดไป', n.ssl, c, 'warn')}${stat('carry', '↳ ค้าง (โควตาเต็ม)', n.carry, c, 'warn')}${stat('held', '↳ รอรอบ', n.held, c)}${stat('dfmiss', 'Dim/Func ว่าง', n.dfmiss, c, 'bad')}</div>
+    <div class="stats">${stat('all', 'ทั้งหมดในรอบ', R.items.length, c)}${stat('inNow', 'ตรวจรอบนี้', n.inNow, c, 'ok')}${stat('assigned', '↳ แจกให้ผู้ตรวจ', n.assigned, c, 'ok')}${stat('approver', '↳ ผู้ปล่อยรับเอง (Phase 5)', n.approver, c)}${stat('out', 'ไม่ตรวจรอบนี้', n.out, c, 'warn')}${stat('ssl', '↳ SSL ยกไปรอบถัดไป', n.ssl, c, 'warn')}${stat('carry', '↳ ค้าง (โควตาเต็ม / ยกรอบถัดไป)', n.carry, c, 'warn')}${stat('held', '↳ รอรอบ', n.held, c)}${stat('dfmiss', 'Dim/Func ว่าง', n.dfmiss, c, 'bad')}</div>
   </div>
   <div class="toolbar">
     <div class="seg"><button data-rmode="person" aria-pressed="${S.resMode === 'person'}">รายคน</button><button data-rmode="table" aria-pressed="${S.resMode === 'table'}">ตารางรวม</button></div>
@@ -2011,7 +2023,7 @@ async function commit() {
   const set = new Set(S.history); done.forEach(b => set.add(b)); S.history = [...set];
   S.backlog = R.items.filter(x => ['carry', 'ssl', 'held'].includes(x.status)).map(x => {
     const o = Object.assign({}, x); o._snap = x._snap || { isNew: !!x.isNew, a: x.pA ? x.pA.raw || '' : '', d: x.pD ? x.pD.raw || '' : '', f: x.pF ? x.pF.raw || '' : '' };
-    ['pA', 'pD', 'pF', 'app', 'dim', 'fun', 'status', 'flags', 'forceApp', 'forceMode', 'forceTarget', '_sslCarried'].forEach(k => delete o[k]); return o;
+    ['pA', 'pD', 'pF', 'app', 'dim', 'fun', 'status', 'flags', 'forceApp', 'forceMode', 'forceTarget', '_sslCarried', 'defer', '_dfRemark'].forEach(k => delete o[k]); return o;
   });
   S.lastQueue = R.lastQueue || S.lastQueue; S.lastSsl = R.lastSsl || S.lastSsl;
   S.imp = null; S.pool = []; S.result = null; S.confirm = false; S.tab = 'import';
@@ -2287,6 +2299,7 @@ document.addEventListener('click', e => {
   else if (a === 'vOkAll') { S.pool.forEach(x => { x.vAuto = {}; }); render(); }
   else if (a === 'pmv') { const i = +d.i, j = i + +d.v; if (j < 0 || j >= S.roster.length) return; [S.roster[i], S.roster[j]] = [S.roster[j], S.roster[i]]; S.result = null; save(); render(); }
   else if (a === 'sslSel') { const L = S.pool.filter(x => S.ckSel.has(x._id) && x.ssl && !x.sslDone && !p5(x)); if (!L.length) { toast('ในที่เลือกไม่มีรายการ SSL'); return; } L.forEach(x => { x.sslNow = d.v; }); S.ckSel.clear(); S.result = null; render(); toast(`SSL ${L.length} รายการ: ${d.v ? 'ตรวจรอบนี้' : 'ยกไปรอบถัดไป'}`); }
+  else if (a === 'deferSel') { const L = S.pool.filter(x => S.ckSel.has(x._id)); if (!L.length) { toast('ยังไม่ได้เลือกรายการ'); return; } L.forEach(x => { x.defer = d.v ? '1' : ''; if (x.ssl && !x.sslDone && !p5(x)) x.sslNow = d.v ? '' : 'now'; }); S.ckSel.clear(); S.result = null; render(); save(); toast(`${L.length} รายการ: ${d.v ? 'ยกไปรอบถัดไป' : 'ตรวจรอบนี้'}`); }
   else if (a === 'sslAll') { S.pool.filter(x => x.ssl && !x.sslDone && !p5(x)).forEach(x => { x.sslNow = d.v; }); S.result = null; render(); }
   else if (a === 'dlTotal') dlTotal();
   else if (a === 'askCommit') { S.confirm = true; $('#resTb').innerHTML = resToolbar(); }
@@ -2369,7 +2382,7 @@ document.addEventListener('change', e => {
     else if (f === 'forceApp') { it.forceApp = v; it.forceMode = v ? 'resv' : ''; it.forceTarget = ''; }
     else { it[f] = v; if (['vname', 'vno', 'country'].includes(f)) (it.vAuto = it.vAuto || {})[f] = false; }
     Core.enrich(it, S.master); S.result = null;
-    if (['newManual', 'mrpManual', 'vname', 'vno', 'country', 'noInsp'].includes(f)) { $('#ckBody').innerHTML = ckBody(); updCounts(); } else updRow(+d.i);
+    if (['newManual', 'mrpManual', 'vname', 'vno', 'country', 'noInsp', 'defer'].includes(f)) { $('#ckBody').innerHTML = ckBody(); updCounts(); } else updRow(+d.i);
     save(); return;
   }
   if (d.r !== undefined) {
